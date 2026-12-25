@@ -57,12 +57,24 @@ function isRule(candidate: unknown): candidate is LintRule {
 
 
 /**
- * What to do about a rule written as an ES module in a file Node reads as
- * CommonJS. `npm init` writes `"type": "commonjs"` into a new package.json,
- * and a `.js` rule with `export default` in it then fails on a syntax error
- * that says nothing about why.
+ * What to do about a rule that Node cannot load for a reason its own message
+ * does not give, to follow that message; or nothing.
+ *
+ * A rule written as an ES module in a file Node reads as CommonJS: `npm
+ * init` writes `"type": "commonjs"` into a new package.json, and a `.js` rule
+ * with `export default` in it then fails on a syntax error that says nothing
+ * about why.
  */
-function moduleKindHint(file: string, thrown: unknown): string {
+export function moduleKindHint(file: string, thrown: unknown, node: string = process.versions.node): string {
+  // A rule in TypeScript on a Node that does not read it yet: from 22.18
+  // on Node takes the types off without being asked, and the package runs
+  // on any 22. "Unknown file extension" does not say that.
+  if ((thrown as {code?: unknown} | undefined)?.code === 'ERR_UNKNOWN_FILE_EXTENSION' && /\.[mc]?ts$/iu.test(file)) {
+    return (
+      `. Node reads TypeScript without a flag from 22.18 on, and this is Node ${node}: ` +
+      'run it with NODE_OPTIONS=--experimental-strip-types, on a newer Node, or write the rule in JavaScript.'
+    );
+  }
   const isSyntaxError = thrown instanceof Error && thrown.name === 'SyntaxError';
   if (!isSyntaxError || !/\.[jt]s$/iu.test(file) || !/'export'|import statement|'import'/u.test(thrown.message)) {
     return '';

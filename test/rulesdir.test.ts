@@ -265,3 +265,20 @@ test('an ES module in a .js file of a CommonJS project is refused with what to d
     fs.rmSync(project, {recursive: true, force: true});
   }
 });
+
+test('a TypeScript rule on a Node that does not read TypeScript is refused with what to do about it', async () => {
+  const {moduleKindHint} = await import('../src/rules.ts');
+  // What Node 22.0 to 22.17 throws for a .ts file, which later ones read.
+  const thrown = Object.assign(new TypeError('Unknown file extension ".ts" for /project/rules/no-lorem.ts'), {
+    code: 'ERR_UNKNOWN_FILE_EXTENSION',
+  });
+  for (const file of ['/project/rules/no-lorem.ts', '/project/rules/no-lorem.mts', '/project/rules/no-lorem.cts']) {
+    assert.equal(
+      moduleKindHint(file, thrown, '22.14.0'),
+      '. Node reads TypeScript without a flag from 22.18 on, and this is Node 22.14.0: ' +
+        'run it with NODE_OPTIONS=--experimental-strip-types, on a newer Node, or write the rule in JavaScript.',
+    );
+  }
+  // Another file Node does not know has nothing to do with TypeScript.
+  assert.equal(moduleKindHint('/project/rules/no-lorem.coffee', thrown), '');
+});
