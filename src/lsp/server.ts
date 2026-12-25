@@ -42,7 +42,7 @@ import {codeActionsFor} from './code-actions.ts';
 import type {Shown} from './code-actions.ts';
 import {ErrorCodes, ResponseError} from './connection.ts';
 import type {Connection} from './connection.ts';
-import {toDiagnostic} from './positions.ts';
+import {BYTE_ORDER_MARK, afterByteOrderMark, toDiagnostic} from './positions.ts';
 import {MessageType, TextDocumentSyncKind} from './protocol.ts';
 import type {
   CodeAction,
@@ -236,8 +236,15 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
     }
     const uri = uriOf(file);
     const isDocumentedHere = (rule: string): boolean => isDocumented(rule, rules);
-    const text = lines ?? (errors.length > 0 ? readLines(file) : []);
-    const entries = errors.map((error) => ({error, diagnostic: toDiagnostic(error, text, isDocumentedHere)}));
+    // An editor may hand the byte order mark over with the text. The
+    // findings are placed without it, as the linter counts, and moved along
+    // the first line by it: placed with it, they were one character short.
+    const marked = lines?.[0]?.startsWith(BYTE_ORDER_MARK) === true;
+    const text = marked ? [lines![0]!.slice(BYTE_ORDER_MARK.length), ...lines!.slice(1)] : (lines ?? (errors.length > 0 ? readLines(file) : []));
+    const entries = errors.map((error) => {
+      const diagnostic = toDiagnostic(error, text, isDocumentedHere);
+      return {error, diagnostic: marked ? {...diagnostic, range: afterByteOrderMark(diagnostic.range)} : diagnostic};
+    });
     if (entries.length === 0) {
       shown.delete(file);
       shownAt.delete(file);

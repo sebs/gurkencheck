@@ -67,6 +67,22 @@ export function rangeOf(error: Pick<RuleError, 'line' | 'column'>, lines: readon
   return {start: {line, character: start}, end: {line, character: Math.max(start, endOfContent(text))}};
 }
 
+/** The byte order mark some editors write at the start of a file. */
+export const BYTE_ORDER_MARK = '\uFEFF';
+
+/**
+ * A range in a document that starts with a byte order mark, worked out
+ * without it. The linter does not count the mark - it is not text - but an
+ * editor that hands it over with the document does: it is the first
+ * character of the first line there, and everything on that line is one
+ * further along.
+ */
+export function afterByteOrderMark(range: Range): Range {
+  const moved = (position: Range['start']): Range['start'] =>
+    position.line === 0 ? {line: 0, character: position.character + BYTE_ORDER_MARK.length} : position;
+  return {start: moved(range.start), end: moved(range.end)};
+}
+
 /** True when a rule is one gurkencheck documents on its site. */
 export type IsDocumented = (rule: string) => boolean;
 

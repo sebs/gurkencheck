@@ -545,6 +545,43 @@ test('quick fixes asked for a selection cover every finding in it', async () => 
   assert.equal(await stop(session), 0);
 });
 
+test('a byte order mark handed over with the text is counted where the editor counts it', async () => {
+  const text = '\uFEFFFeature: A  \n\n  Scenario: B  \n    Given x\n';
+  const root = project({'.gurkencheckrc': '{"no-trailing-spaces": "on"}', 'a.feature': text});
+  const session = await start(root);
+  const uri = uriOf(root, 'a.feature');
+  // Read from disk, the mark is no character of the first line.
+  const closed = await session.diagnostics(uri, (d) => d.length === 2);
+  assert.deepEqual(closed.map((d) => d.range), [
+    {start: {line: 0, character: 10}, end: {line: 0, character: 12}},
+    {start: {line: 2, character: 13}, end: {line: 2, character: 15}},
+  ]);
+
+  // Handed over by the editor, it is the first one, and the spaces are one further along.
+  session.client.notify('textDocument/didOpen', {textDocument: {uri, version: 1, text}});
+  const open = await session.diagnostics(uri, (d) => d[0]?.range.start.character === 11);
+  assert.deepEqual(open.map((d) => d.range), [
+    {start: {line: 0, character: 11}, end: {line: 0, character: 13}},
+    {start: {line: 2, character: 13}, end: {line: 2, character: 15}},
+  ]);
+
+  const actions = (await session.client.request('textDocument/codeAction', {
+    textDocument: {uri},
+    range: open[0]!.range,
+    context: {diagnostics: [open[0]]},
+  })) as CodeAction[];
+  assert.deepEqual(
+    actions.map((action) => [action.title, action.edit.changes[uri]]),
+    [
+      ['Remove the trailing spaces', [{range: {start: {line: 0, character: 11}, end: {line: 0, character: 13}}, newText: ''}]],
+      // After the mark, not in front of it.
+      ['Disable no-trailing-spaces for this line', [{range: {start: {line: 0, character: 1}, end: {line: 0, character: 1}}, newText: '# gurkencheck-disable-next-line no-trailing-spaces\n'}]],
+      ['Disable no-trailing-spaces for this file', [{range: {start: {line: 0, character: 1}, end: {line: 0, character: 1}}, newText: '# gurkencheck-disable-file no-trailing-spaces\n'}]],
+    ],
+  );
+  assert.equal(await stop(session), 0);
+});
+
 test('no quick fix is offered for findings older than the text', async () => {
   const text = 'Feature: A\n\n  Scenario: B\n    Given x  \n';
   const root = project({'.gurkencheckrc': '{"no-trailing-spaces": "on"}', 'a.feature': text});

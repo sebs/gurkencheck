@@ -11,6 +11,7 @@ import {languageHeader} from '../gherkin/dialects.ts';
 import {DIRECTIVE_CHECKS, withRuleAdded} from '../suppressions.ts';
 import type {RuleError} from '../types.ts';
 import {markDocStrings} from '../util/lines.ts';
+import {BYTE_ORDER_MARK, afterByteOrderMark} from './positions.ts';
 import type {CodeAction, Diagnostic, TextEdit} from './protocol.ts';
 
 /** A finding, with the diagnostic the editor was shown for it. */
@@ -84,10 +85,16 @@ function fixFor(error: RuleError, lines: readonly string[], lineBreak: string): 
  */
 export function codeActionsFor(
   uri: string,
-  text: string,
+  given: string,
   shown: readonly Shown[],
   language?: string,
 ): CodeAction[] {
+  // Worked out without a byte order mark the editor handed over, and moved
+  // along the first line by it at the end: a directive for the first line
+  // is otherwise written in front of the mark, which leaves the mark in the
+  // middle of the file.
+  const marked = given.startsWith(BYTE_ORDER_MARK);
+  const text = marked ? given.slice(BYTE_ORDER_MARK.length) : given;
   const lines = toLines(text);
   const lineBreak = text.includes('\r\n') ? '\r\n' : '\n';
   // A comment inside a doc string is part of the doc string, so a directive
@@ -174,6 +181,10 @@ export function codeActionsFor(
       kind: 'quickfix',
       diagnostics: action.diagnostics,
       ...(action.isPreferred ? {isPreferred: true} : {}),
-      edit: {changes: {[uri]: [...action.edits.values()]}},
+      edit: {
+        changes: {
+          [uri]: [...action.edits.values()].map((edit) => (marked ? {...edit, range: afterByteOrderMark(edit.range)} : edit)),
+        },
+      },
     }));
 }
