@@ -167,6 +167,8 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
   let acrossFiles = new Map<string, RuleError[]>();
   /** What each file was last shown, for the quick fixes to find. */
   const shown = new Map<string, Shown[]>();
+  /** The version of the open document those findings are of. */
+  const shownAt = new Map<string, number | undefined>();
   let rules: RuleRegistry | undefined;
   let acrossFileRules = new Set<string>();
   let settings: Settings | undefined;
@@ -238,8 +240,10 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
     const entries = errors.map((error) => ({error, diagnostic: toDiagnostic(error, text, isDocumentedHere)}));
     if (entries.length === 0) {
       shown.delete(file);
+      shownAt.delete(file);
     } else {
       shown.set(file, entries);
+      shownAt.set(file, documents.get(file)?.version);
     }
     // Opened or closed since, under another spelling of its name: what was
     // shown under the old one would stay there for good.
@@ -686,6 +690,12 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
     }
     const file = toPath(params.textDocument.uri);
     if (file === undefined) return [];
+    // The findings shown are of the text as it was: in the moment between
+    // a change and the check of it, a fix built from them would be written
+    // onto the lines of the text as it is now - a directive above a line
+    // that has moved away. No fix until the findings are of this text.
+    const open = documents.get(file);
+    if (open !== undefined && shownAt.get(file) !== open.version) return [];
     const entries = shown.get(file) ?? [];
     const asked = entries.filter(({diagnostic}) =>
       params.context.diagnostics.some(

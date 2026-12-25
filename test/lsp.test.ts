@@ -497,6 +497,29 @@ test('switching a second rule off for a line adds it to the directive already ab
   assert.equal(await stop(session), 0);
 });
 
+test('no quick fix is offered for findings older than the text', async () => {
+  const text = 'Feature: A\n\n  Scenario: B\n    Given x  \n';
+  const root = project({'.gurkencheckrc': '{"no-trailing-spaces": "on"}', 'a.feature': text});
+  // Slow to check, so that there is a moment between a change and the check of it.
+  const session = await start(root, {settleMs: 200});
+  const uri = uriOf(root, 'a.feature');
+  session.client.notify('textDocument/didOpen', {textDocument: {uri, version: 1, text}});
+  const [stale] = await session.diagnostics(uri, (d) => d.length === 1);
+  const ask = (diagnostic: Diagnostic): Promise<CodeAction[]> =>
+    session.client.request('textDocument/codeAction', {textDocument: {uri}, range: diagnostic.range, context: {diagnostics: [diagnostic]}});
+  assert.equal((await ask(stale!)).length, 3);
+
+  // Two lines put in front, and the fix asked for at once with the finding as it was shown.
+  session.client.notify('textDocument/didChange', {textDocument: {uri, version: 2}, contentChanges: [{text: `# one\n# two\n${text}`}]});
+  assert.deepEqual(await ask(stale!), []);
+
+  // Checked again, the finding is on its new line, and so is the fix.
+  const [moved] = await session.diagnostics(uri, (d) => d[0]?.range.start.line === 5);
+  const actions = await ask(moved!);
+  assert.deepEqual(actions[0]!.edit.changes[uri]![0]!.range, {start: {line: 5, character: 11}, end: {line: 5, character: 13}});
+  assert.equal(await stop(session), 0);
+});
+
 test('no offer to switch off for one line what is about the whole file', async () => {
   // Both rules report line 1 wherever a comment is put, so a directive
   // above it would be line 1 itself and cover nothing.
