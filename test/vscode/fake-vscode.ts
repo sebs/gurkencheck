@@ -209,6 +209,8 @@ export interface FakeVscode {
   configure(settings: Settings, folder?: string): void;
   /** The quick fixes the extension offers for a file's findings on a line. */
   quickFixes(document: Document, line: number): Promise<CodeAction[]>;
+  /** Disposes of what the extension registered, as VS Code does when it stops it. */
+  dispose(): void;
 }
 
 export function fakeVscode(folderPaths: readonly string[]): FakeVscode {
@@ -332,6 +334,11 @@ export function fakeVscode(folderPaths: readonly string[]): FakeVscode {
         },
       });
     },
+    dispose() {
+      for (const subscription of (fake.context.subscriptions as {dispose(): void}[]).splice(0)) {
+        subscription.dispose();
+      }
+    },
     async quickFixes(document, line) {
       const text = document.getText().split('\n')[line] ?? '';
       const range = new Range(line, 0, line, text.length);
@@ -403,11 +410,27 @@ export function fakeVscode(folderPaths: readonly string[]): FakeVscode {
       showInformationMessage: show,
     },
     languages: {
-      createDiagnosticCollection: () => ({
-        set: (uri: Uri, list: Diagnostic[]) => diagnostics.set(uri.toString(), list),
-        delete: (uri: Uri) => diagnostics.delete(uri.toString()),
-        dispose: () => diagnostics.clear(),
-      }),
+      createDiagnosticCollection: () => {
+        // As VS Code has it: used after it was disposed of, it throws.
+        let disposed = false;
+        const live = (): void => {
+          if (disposed) throw new Error('illegal state - object is disposed');
+        };
+        return {
+          set: (uri: Uri, list: Diagnostic[]) => {
+            live();
+            diagnostics.set(uri.toString(), list);
+          },
+          delete: (uri: Uri) => {
+            live();
+            diagnostics.delete(uri.toString());
+          },
+          dispose: () => {
+            disposed = true;
+            diagnostics.clear();
+          },
+        };
+      },
       registerCodeActionsProvider(_selector: unknown, given: typeof provider) {
         provider = given;
         return {dispose: () => undefined};

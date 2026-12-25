@@ -77,6 +77,8 @@ class FolderServer {
   readonly #output: vscode.OutputChannel;
   readonly #diagnostics: vscode.DiagnosticCollection;
   #child: ChildProcessWithoutNullStreams | undefined;
+  /** Settles when the server process has gone, however it went. */
+  #exited: Promise<void> = Promise.resolve();
   #connection: Connection | undefined;
   /**
    * The connection once the server has answered `initialize`. Until then
@@ -165,6 +167,16 @@ class FolderServer {
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     this.#child = child;
+    // Listened for first, and by nothing that can fail: stopping waits for
+    // this, and used to listen only once it had asked the server to go - by
+    // when a server that went on its own had gone unheard, and after a
+    // listener that threw where the editor had already taken the findings
+    // away. Either left the stop, and with it the extension host's own
+    // shutdown or the next restart, waiting for good.
+    this.#exited = new Promise((resolve) => {
+      child.once('exit', () => resolve());
+      child.once('error', () => resolve());
+    });
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (text: string) => this.#output.append(text));
     child.on('error', (thrown) => {
@@ -172,7 +184,11 @@ class FolderServer {
     });
     child.on('exit', (code, signal) => {
       if (this.#child === child) {
-        this.#gone();
+        try {
+          this.#gone();
+        } catch {
+          // The editor is closing, and has disposed of what there was to clear.
+        }
       }
       if (!this.#stopping) {
         this.#failed(
@@ -387,12 +403,15 @@ class FolderServer {
       } finally {
         clearTimeout(timer);
       }
-      const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
       const killer = setTimeout(() => child.kill(), SHUTDOWN_MS);
-      await exited;
+      await this.#exited;
       clearTimeout(killer);
     }
-    this.#gone();
+    try {
+      this.#gone();
+    } catch {
+      // As above.
+    }
   }
 
   /** One at a time: a second asked for while one is going waits its turn. */

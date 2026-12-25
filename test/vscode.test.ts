@@ -251,3 +251,35 @@ test('a folder opened later is given a server if it has feature files, and not o
   await pause(200);
   assert.equal(servers(), 1);
 });
+
+test('the extension stops cleanly when VS Code disposes of what it registered before its servers are gone', async () => {
+  const root = project({'.gurkencheckrc': TRAILING, 'a.feature': 'Feature: A \n'});
+  const fake = editor([root]);
+  await until('the findings', () => Object.keys(fake.findings()).length === 1);
+
+  // VS Code's order: deactivate is called, and what the extension
+  // registered is disposed of at once, not when deactivate has settled.
+  const uncaught: unknown[] = [];
+  const note = (thrown: unknown): void => void uncaught.push(thrown);
+  process.on('uncaughtException', note);
+  try {
+    const stopped = running.pop()!.deactivate();
+    fake.dispose();
+    const took = Date.now();
+    await stopped;
+    assert.ok(Date.now() - took < 4000, 'no waiting out a timeout');
+    await pause(50);
+    assert.deepEqual(uncaught, []);
+  } finally {
+    process.off('uncaughtException', note);
+  }
+});
+
+test('stopping a server that goes before it has answered does not wait for good', async () => {
+  const root = project({'a.feature': 'Feature: A\n'});
+  const fake = editor([root], {server: path.join(FIXTURES, 'goes-when-asked-to-shut-down.mjs')});
+  await pause(1500);
+  const stopped = await Promise.race([running.pop()!.deactivate().then(() => 'stopped'), pause(8000).then(() => 'still waiting')]);
+  assert.equal(stopped, 'stopped');
+  assert.deepEqual(fake.errors, []);
+});
