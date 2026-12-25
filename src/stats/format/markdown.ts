@@ -4,6 +4,7 @@
 import type {SimilarGroup, StepEntry, Statistics} from '../types.ts';
 import {andMore, head, location, percent, plural, summarise} from './shared.ts';
 import type {StatsFormatOptions} from './shared.ts';
+import {writtenOut} from '../../util/printable.ts';
 
 /** A pipe inside a cell would start a column of its own. */
 function inCell(text: string): string {
@@ -15,9 +16,13 @@ function inCell(text: string): string {
  * so a scenario called `*important*` is not shown in italics, and a line
  * break, which would end the row, made a space. An ampersand too, or
  * `Tom &copy; Jerry` would be shown as `Tom © Jerry`.
+ *
+ * A character that acts rather than shows is written out first, as the
+ * text report does: the report goes to a terminal unless it is sent
+ * elsewhere, and a scenario name holding an escape sequence reset it.
  */
 function cell(text: string): string {
-  return inCell(text.replace(/[\\`*_{}[\]<>#!~&]/gu, '\\$&').replace(/\r?\n/gu, ' '));
+  return inCell(writtenOut(text.replace(/\r?\n/gu, ' ')).replace(/[\\`*_{}[\]<>#!~&]/gu, '\\$&'));
 }
 
 /**
@@ -28,7 +33,8 @@ function cell(text: string): string {
  * ending with one, as CommonMark asks. Pipes are only escaped inside a table,
  * because anywhere else the backslash would be shown.
  */
-function code(text: string, inTable = true): string {
+function code(raw: string, inTable = true): string {
+  const text = writtenOut(raw);
   const longest = Math.max(0, ...(text.match(/`+/gu) ?? []).map((run) => run.length));
   const fence = '`'.repeat(longest + 1);
   const padding = text.startsWith('`') || text.endsWith('`') ? ' ' : '';

@@ -179,6 +179,23 @@ test('the text report writes out control characters from the feature files', () 
   assert.match(report, /Clear \\u001b\[2J screen/u);
 });
 
+test('the Markdown report writes out control characters from the feature files too', () => {
+  const report = toMarkdown(
+    collectStatistics([
+      parseFeature(
+        'c.feature',
+        'Feature: A\n  @once\u001b[2J\n  Scenario: Reset \u001bc here \u0007\n    Given a\ttabbed \u001b]0;title\u0007 step\n',
+      ),
+    ]),
+    options,
+  );
+  assert.doesNotMatch(report, /[\u0000-\u0009\u000B-\u001F\u007F]/u);
+  // In a table cell, where Markdown takes a backslash for its own, and in a code span, where it does not.
+  assert.match(report, /Reset \\\\u001bc here \\\\u0007/u);
+  assert.match(report, /`a tabbed \\u001b\]0;title\\u0007 step`/u);
+  assert.match(report, /`@once\\u001b\[2J`/u);
+});
+
 test('--top cuts the members of a group of nearly the same steps too', () => {
   const letters = 'abcdefghijkl'.split('');
   const source = `Feature: A\n  Scenario: B\n${letters.map((letter) => `    Given I open the page ${letter}\n`).join('')}`;
