@@ -1,6 +1,7 @@
 /**
  * `gurkencheck lsp`: the language server, over stdin and stdout.
  */
+import fs from 'node:fs';
 import {Writable} from 'node:stream';
 import {parseArgs} from 'node:util';
 import {EXIT_OK, EXIT_USAGE} from '../exit-codes.ts';
@@ -9,6 +10,14 @@ import {splitIgnoreList} from '../feature-finder.ts';
 import {describeArgumentError} from '../util/args.ts';
 import {Connection} from './connection.ts';
 import {serve} from './server.ts';
+
+function isDirectory(name: string): boolean {
+  try {
+    return fs.statSync(name).isDirectory();
+  } catch {
+    return false;
+  }
+}
 
 export function lspUsage(): string {
   return [
@@ -65,6 +74,15 @@ export async function runLsp(argv: readonly string[], diagnostics: Diagnostics):
   if (values.help === true) {
     console.log(lspUsage());
     return EXIT_OK;
+  }
+  // `gurkencheck lsp` checked the directory called lsp before there was a
+  // language server, and a script that still means it gets a process that
+  // waits on standard input and says nothing. An editor passes --stdio.
+  if (values.stdio !== true && isDirectory('lsp')) {
+    diagnostics.report({
+      level: 'notice',
+      message: 'Running as a language server, which waits for an editor on standard input. To check the directory "lsp", name it "./lsp".',
+    });
   }
 
   // Every way of printing a rule may reach for: the console's methods that

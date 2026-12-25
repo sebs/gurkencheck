@@ -855,3 +855,30 @@ test('a server told to exit is gone, even with a rule that keeps a timer running
     child.kill('SIGKILL');
   }
 });
+
+test('a directory called lsp is checked as ./lsp, and lsp alone says that it is the language server', async () => {
+  const root = project({'lsp/bad.feature': 'Feature:\n', '.gurkencheckrc': '{"no-unnamed-features": "on"}'});
+  const run = (...args: string[]): Promise<{code: number | null; stdout: string; stderr: string}> =>
+    new Promise((resolve) => {
+      const child = spawn(process.execPath, [path.join(startedIn, 'src/main.ts'), ...args], {cwd: root});
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (chunk) => (stdout += chunk));
+      child.stderr.on('data', (chunk) => (stderr += chunk));
+      child.on('exit', (code) => resolve({code, stdout, stderr}));
+      // No editor on the other end.
+      child.stdin.end();
+    });
+
+  const named = await run('./lsp');
+  assert.equal(named.code, 1);
+  assert.match(named.stdout, /Missing Feature name/u);
+
+  const alone = await run('lsp');
+  assert.equal(alone.stdout, '');
+  assert.match(alone.stderr, /Running as a language server.*To check the directory "lsp", name it "\.\/lsp"\./su);
+
+  // What an editor runs says nothing.
+  const served = await run('lsp', '--stdio');
+  assert.equal(served.stderr, '');
+});

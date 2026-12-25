@@ -516,7 +516,9 @@ server again. As custom rules and shared configurations are code the workspace b
 extension is switched off in a workspace VS Code has not been told to trust.</p>
 <p><strong>Other editors.</strong> Start <code>gurkencheck lsp --stdio</code> from the
 project. It takes the command line's <code>--config</code>, <code>--ignore</code>,
-<code>--rulesdir</code> and <code>--language</code>. In Neovim 0.11 or later:</p>
+<code>--rulesdir</code> and <code>--language</code>. Like <code>stats</code>, <code>lsp</code>
+has to be the first argument, and a directory that is really called <code>lsp</code> is linted
+as <code>./lsp</code>. In Neovim 0.11 or later:</p>
 ${codeBlock(`vim.lsp.config('gurkencheck', {
   cmd = {'npx', 'gurkencheck', 'lsp', '--stdio'},
   filetypes = {'cucumber'},

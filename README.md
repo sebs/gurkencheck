@@ -307,7 +307,8 @@ extension is switched off in a workspace VS Code has not been told to trust.
 ### Other editors
 
 Start `gurkencheck lsp --stdio` from the project. It takes the command line's `--config`,
-`--ignore`, `--rulesdir` and `--language`. In Neovim 0.11 or later:
+`--ignore`, `--rulesdir` and `--language`. Like `stats`, `lsp` has to be the first argument,
+and a directory that is really called `lsp` is linted as `./lsp`. In Neovim 0.11 or later:
 
 ```lua
 vim.lsp.config('gurkencheck', {
