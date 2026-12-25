@@ -661,6 +661,10 @@ if (config.ok) {
 }`)}
 <p>Given a path, <code>readConfiguration</code> reads that file and reports it missing if it
 is not there, as <code>--config</code> does.</p>
+<p>The package is an ES module with its own type declarations. <code>import</code> it, or
+<code>require</code> it on Node 22.12 or newer. The declarations are written for TypeScript
+5.0 or newer: they name the files they import with the <code>.ts</code> extension, which an
+older compiler refuses unless <code>skipLibCheck</code> is on.</p>
 <p>Each error carries <code>message</code>, <code>rule</code>, <code>line</code> and, where the
 rule knows one, <code>column</code> &mdash; both 1-based, so an editor can underline exactly
 the right text. Errors about a whole file or a whole line, such as a missing new line at the
