@@ -89,6 +89,8 @@ class FolderServer {
   readonly #open = new Set<string>();
   /** The files the server has shown findings for, to clear when it stops. */
   readonly #published = new Set<string>();
+  /** What the server found in each file, shown or not. */
+  readonly #found = new Map<string, Diagnostic[]>();
   readonly #watchers = new Map<string, vscode.Disposable[]>();
   readonly #server: string;
   #stopping = false;
@@ -267,6 +269,13 @@ class FolderServer {
         this.#published.delete(uri);
       }
     }
+    // What the server found in files that were another folder's until now:
+    // it has said it, and does not say again what has not changed.
+    for (const [uri, diagnostics] of this.#found) {
+      if (!this.#published.has(uri) && this.#mine(this.#api.Uri.parse(uri))) {
+        this.#show({uri, diagnostics});
+      }
+    }
     for (const uri of [...this.#open]) {
       if (!this.#mine(this.#api.Uri.parse(uri))) {
         this.#open.delete(uri);
@@ -402,6 +411,7 @@ class FolderServer {
     this.#child = undefined;
     this.#connection = undefined;
     this.#session = undefined;
+    this.#found.clear();
     this.#open.clear();
     this.#clear();
     for (const id of [...this.#watchers.keys()]) {
@@ -424,9 +434,19 @@ class FolderServer {
   #show({uri, diagnostics}: PublishDiagnosticsParams): void {
     const api = this.#api;
     const target = api.Uri.parse(uri);
-    // Another folder's file, or a server on its way out: not its to show,
-    // and not its to clear either.
-    if (this.#stopping || !this.#mine(target)) {
+    if (this.#stopping) {
+      return;
+    }
+    // Kept whoever's the file is: the server says what it finds once, and
+    // a file that is another folder's now may be this folder's later.
+    if (diagnostics.length === 0) {
+      this.#found.delete(uri);
+    } else {
+      this.#found.set(uri, diagnostics);
+    }
+    // Another folder's file is not this server's to show, and not its to
+    // clear either.
+    if (!this.#mine(target)) {
       return;
     }
     if (diagnostics.length === 0) {

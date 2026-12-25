@@ -425,6 +425,37 @@ test('the configuration and the ignore file are watched in the folders above the
   assert.equal(await stop(session), 0);
 });
 
+test('a run over the workspace says only what changed', async () => {
+  const root = project({
+    '.gurkencheckrc': '{"no-trailing-spaces": "on"}',
+    'a.feature': 'Feature: A \n',
+    'b.feature': 'Feature: B\n',
+    'c.feature': 'Feature: C\n',
+  });
+  const session = await start(root);
+  const settled = async (): Promise<[string, number][]> => {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return session.sent.splice(0).map((params) => [path.basename(new URL(params.uri).pathname), params.diagnostics.length]);
+  };
+  // Nothing for the two files with nothing to say.
+  assert.deepEqual(await settled(), [['a.feature', 1]]);
+
+  // A save that changes nothing: nothing.
+  session.client.notify('textDocument/didSave', {textDocument: {uri: uriOf(root, 'a.feature')}});
+  assert.deepEqual(await settled(), []);
+
+  // One file changed on disk: that file.
+  fs.writeFileSync(path.join(root, 'b.feature'), 'Feature: B \n');
+  session.client.notify('workspace/didChangeWatchedFiles', {changes: [{uri: uriOf(root, 'b.feature'), type: 2}]});
+  assert.deepEqual(await settled(), [['b.feature', 1]]);
+
+  // And put right again: that it is.
+  fs.writeFileSync(path.join(root, 'b.feature'), 'Feature: B\n');
+  session.client.notify('workspace/didChangeWatchedFiles', {changes: [{uri: uriOf(root, 'b.feature'), type: 2}]});
+  assert.deepEqual(await settled(), [['b.feature', 0]]);
+  assert.equal(await stop(session), 0);
+});
+
 test('a file the configuration comes to extend later is watched from then on', async () => {
   const root = fs.realpathSync.native(
     project({

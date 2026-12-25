@@ -187,6 +187,8 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
   let rootAsNamed = root;
   /** The URI each file's findings were last sent under. */
   const publishedAs = new Map<string, string>();
+  /** The findings each file was last sent, to tell a change from none. */
+  const sentAs = new Map<string, string>();
   /**
    * Why nothing is checked, when the editor named a folder that cannot be
    * served. Such a folder used to be noted in the log and the directory the
@@ -232,7 +234,12 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
   };
 
   /** Sends a file's findings, or none, to the editor. */
-  const publish = (file: string, errors: readonly RuleError[], lines: readonly string[] | undefined): void => {
+  const publish = (
+    file: string,
+    errors: readonly RuleError[],
+    lines: readonly string[] | undefined,
+    {onlyIfChanged = false}: {onlyIfChanged?: boolean} = {},
+  ): void => {
     // A run that was going when `shutdown` came has nobody left to tell.
     if (shuttingDown) {
       return;
@@ -266,11 +273,26 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
     } else {
       publishedAs.set(file, uri);
     }
+    // A run over the workspace has a result for every file in it, and most
+    // of them say what was said before - or, for a file with no findings
+    // and none before, nothing: two thousand files were two thousand
+    // messages after every save. Only what changed is sent from there.
+    const diagnostics = entries.map((entry) => entry.diagnostic);
+    const said = entries.length === 0 ? undefined : JSON.stringify([uri, diagnostics]);
+    const unchanged = sentAs.get(file) === said;
+    if (said === undefined) {
+      sentAs.delete(file);
+    } else {
+      sentAs.set(file, said);
+    }
+    if (onlyIfChanged && unchanged) {
+      return;
+    }
     const document = documents.get(file);
     connection.notify('textDocument/publishDiagnostics', {
       uri,
       ...(document === undefined ? {} : {version: document.version}),
-      diagnostics: entries.map((entry) => entry.diagnostic),
+      diagnostics,
     });
   };
 
@@ -349,7 +371,7 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
       // no longer the one in force would be wrong; what is wrong was said.
       workspaceFiles = new Set();
       acrossFiles = new Map();
-      for (const file of previous) publish(file, [], undefined);
+      for (const file of previous) publish(file, [], undefined, {onlyIfChanged: true});
       return;
     }
     let found;
@@ -389,12 +411,13 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
         // Changed while the run went on: the check of that change shows it.
         continue;
       }
-      publish(file, result.errors, document === undefined ? undefined : toLines(document.text));
+      // An open document is always answered, with the version the answer is of.
+      publish(file, result.errors, document === undefined ? undefined : toLines(document.text), {onlyIfChanged: document === undefined});
     }
     acrossFiles = across;
     for (const file of previous) {
       // Gone, or ignored now: nothing to show for it.
-      if (!documents.has(file) || !isChecked(file)) publish(file, [], undefined);
+      if (!documents.has(file) || !isChecked(file)) publish(file, [], undefined, {onlyIfChanged: true});
     }
   };
 
