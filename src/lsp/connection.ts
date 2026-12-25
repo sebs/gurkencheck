@@ -43,42 +43,115 @@ interface Message {
 export type RequestHandler = (params: unknown) => unknown;
 export type NotificationHandler = (params: unknown) => void;
 
-const HEADER_END = Buffer.from('\r\n\r\n', 'ascii');
-const CONTENT_LENGTH = /^content-length:\s*(\d+)\s*$/im;
+/**
+ * The header of a message, through the blank line that ends it: the length,
+ * with any other header lines before and after it. Lines may end in a bare
+ * line feed, which the protocol does not allow and some clients write.
+ */
+const HEADER = /(?:[a-z-]+:[^\r\n]*\r?\n)*?content-length:[ \t]*([^\r\n]*?)[ \t]*\r?\n(?:[^\r\n]+\r?\n)*?\r?\n/i;
+const HEADER_START = 'content-length:';
+
+/** How far into the bytes a header is looked for: headers are a few lines. */
+const HEADER_WINDOW = 8 * 1024;
+
+/** The longest body taken at its word: beyond it, the length is not one. */
+const LONGEST_BODY = 1024 * 1024 * 1024;
 
 /**
  * Cuts a byte stream into messages. Bytes arrive in pieces that need not
  * line up with the messages - half a header, three messages at once, a
  * character split across two chunks - so the body is only decoded once all
  * of it is there.
+ *
+ * A stream that goes wrong is picked up again at the next header. A length
+ * that is too small leaves the end of its body behind, one that is too big
+ * takes in the start of the next message, one that is no number says
+ * nothing about where the body ends - and whatever is then in front of the
+ * next header is passed over. Without that, one bad frame was the last
+ * thing heard: every header after it was read as part of what the one
+ * before had left, `exit` included.
  */
 class Framer {
   #buffer: Buffer = Buffer.alloc(0);
+  /** How far the body being waited for was searched for another message's header. */
+  #searchedTo = 0;
+  readonly #onProblem: (message: string) => void;
+
+  constructor(onProblem: (message: string) => void) {
+    this.#onProblem = onProblem;
+  }
+
+  /** Drops bytes that are not part of a message, saying so unless they are blank. */
+  #skip(count: number): void {
+    if (count <= 0) return;
+    if (this.#buffer.toString('latin1', 0, Math.min(count, 200)).trim() !== '') {
+      this.#onProblem(`Passed over ${count} bytes that are not part of a message.`);
+    }
+    this.#buffer = this.#buffer.subarray(count);
+    this.#searchedTo = 0;
+  }
+
+  /** Where another message's header starts in the body being waited for, if one does. */
+  #headerInBody(start: number, end: number): number | undefined {
+    // From a little before where the last search ended: a header may have
+    // been only half there.
+    const from = Math.max(start, this.#searchedTo - 256);
+    const found = HEADER.exec(this.#buffer.toString('latin1', from, end));
+    this.#searchedTo = end;
+    return found === null ? undefined : from + found.index;
+  }
 
   /** Takes in a chunk, and hands back every body it completes. */
   push(chunk: Buffer): string[] {
     this.#buffer = this.#buffer.length === 0 ? chunk : Buffer.concat([this.#buffer, chunk]);
     const bodies: string[] = [];
     for (;;) {
-      const end = this.#buffer.indexOf(HEADER_END);
-      if (end === -1) {
-        return bodies;
-      }
-      const header = this.#buffer.subarray(0, end).toString('ascii');
-      const length = CONTENT_LENGTH.exec(header);
-      if (length === null) {
-        // A header with no length cannot be read past, as there is no
-        // telling where its body ends. Dropping it is all that can be done.
-        this.#buffer = this.#buffer.subarray(end + HEADER_END.length);
+      const window = this.#buffer.toString('latin1', 0, Math.min(this.#buffer.length, HEADER_WINDOW));
+      const header = HEADER.exec(window);
+      if (header === null) {
+        const begun = window.toLowerCase().indexOf(HEADER_START);
+        if (begun === -1) {
+          // Nothing that could become a header, but for the last few bytes.
+          this.#skip(window.length - (HEADER_START.length - 1));
+          if (window.length < HEADER_WINDOW) {
+            return bodies;
+          }
+          continue;
+        }
+        this.#skip(begun);
+        if (this.#buffer.length < HEADER_WINDOW) {
+          return bodies;
+        }
+        // The start of a header that never ends.
+        this.#skip(HEADER_START.length);
         continue;
       }
-      const start = end + HEADER_END.length;
-      const size = Number(length[1]);
-      if (this.#buffer.length < start + size) {
-        return bodies;
+      this.#skip(header.index);
+      const start = header[0].length;
+      const size = /^\d+$/u.test(header[1]!) ? Number(header[1]) : Number.NaN;
+      if (!(size <= LONGEST_BODY)) {
+        this.#onProblem(`Could not read a message, as its header gives "${header[1]}" for its length.`);
+        this.#buffer = this.#buffer.subarray(start);
+        continue;
       }
-      bodies.push(this.#buffer.subarray(start, start + size).toString('utf8'));
-      this.#buffer = this.#buffer.subarray(start + size);
+
+      let end = start + size;
+      const complete = this.#buffer.length >= end;
+      // Only looked into where the length is in doubt: while the body is
+      // not all there, or when it does not end the way JSON does.
+      const last = complete && size > 0 ? this.#buffer[end - 1] : undefined;
+      if (!complete || (last !== 0x7d && last !== 0x5d && size > 0)) {
+        const next = this.#headerInBody(start, Math.min(end, this.#buffer.length));
+        if (next !== undefined) {
+          this.#onProblem(`A message's header gave its length as ${size} bytes, and the next message starts after ${next - start}.`);
+          end = next;
+        } else if (!complete) {
+          return bodies;
+        }
+      }
+      bodies.push(this.#buffer.subarray(start, end).toString('utf8'));
+      this.#buffer = this.#buffer.subarray(end);
+      this.#searchedTo = 0;
     }
   }
 }
@@ -109,7 +182,7 @@ export class Connection {
 
   constructor(input: Readable, output: Writable) {
     this.#output = output;
-    const framer = new Framer();
+    const framer = new Framer((message) => this.onProblem(message));
     input.on('data', (chunk: Buffer | string) => {
       for (const body of framer.push(typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk)) {
         this.#receive(body);

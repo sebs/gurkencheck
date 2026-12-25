@@ -5,9 +5,69 @@
  * may leave the server unable to hear the next thing said.
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {PassThrough} from 'node:stream';
-import {test} from 'node:test';
+import {afterEach, test} from 'node:test';
+import {pathToFileURL} from 'node:url';
 import {Connection, frame} from '../src/lsp/connection.ts';
+import {serve} from '../src/lsp/server.ts';
+import type {ServerOptions} from '../src/lsp/server.ts';
+
+const startedIn = process.cwd();
+const projects: string[] = [];
+
+afterEach(() => {
+  // The server changes to the folder it serves.
+  process.chdir(startedIn);
+  for (const project of projects.splice(0)) {
+    fs.rmSync(project, {recursive: true, force: true});
+  }
+});
+
+/** A project on disk: file name to content. */
+function project(files: Record<string, string>): string {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'gurkencheck-protocol-')));
+  projects.push(root);
+  for (const [name, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(root, name)), {recursive: true});
+    fs.writeFileSync(path.join(root, name), content);
+  }
+  return root;
+}
+
+/** A server in this process, a client talking to it, and the stream to write to it by hand. */
+interface Served {
+  client: Connection;
+  raw: PassThrough;
+  exit: Promise<number>;
+  /** Every notification the server sent, as `[method, params]`. */
+  told: [string, unknown][];
+  root: string;
+}
+
+function served(root: string, options: ServerOptions = {}): Served {
+  const toServer = new PassThrough();
+  const toClient = new PassThrough();
+  const client = new Connection(toClient, toServer);
+  const told: [string, unknown][] = [];
+  for (const method of ['textDocument/publishDiagnostics', 'window/showMessage', 'window/logMessage']) {
+    client.onNotification(method, (params) => told.push([method, params]));
+  }
+  client.onRequest('client/registerCapability', () => null);
+  client.onRequest('client/unregisterCapability', () => null);
+  const exit = serve(new Connection(toServer, toClient), {settleMs: 5, ...options});
+  return {client, raw: toServer, exit, told, root};
+}
+
+/** The same, initialized for a folder as an editor would. */
+async function started(root: string, options: ServerOptions = {}): Promise<Served> {
+  const session = served(root, options);
+  await session.client.request('initialize', {rootUri: pathToFileURL(root).href, capabilities: {}});
+  session.client.notify('initialized', {});
+  return session;
+}
 
 const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
@@ -32,4 +92,96 @@ test('a reply with a null error next to its result is an answer', async () => {
   await turn();
   input.write(frame({jsonrpc: '2.0', id: sent[0]!.id, result: null, error: null}));
   assert.equal(await answer, null);
+});
+
+const note = (text: string): Buffer => frame({jsonrpc: '2.0', method: 'note', params: text});
+
+/** What a connection hears of the bytes given, and what it says about them. */
+async function heard(...chunks: (Buffer | string)[]): Promise<{notes: unknown[]; problems: string[]}> {
+  const {connection, input, problems} = end();
+  const notes: unknown[] = [];
+  connection.onNotification('note', (params) => notes.push(params));
+  for (const chunk of chunks) {
+    input.write(chunk);
+    await turn();
+  }
+  return {notes, problems};
+}
+
+test('a length counted in characters costs that message, and not the ones after it', async () => {
+  const body = JSON.stringify({jsonrpc: '2.0', method: 'note', params: 'Prüfung'});
+  // One byte short: the ü is two.
+  const {notes, problems} = await heard(`Content-Length: ${body.length}\r\n\r\n${body}`, note('second'), note('third'));
+  assert.deepEqual(notes, ['second', 'third']);
+  assert.match(problems.join('\n'), /not JSON/u);
+  assert.match(problems.join('\n'), /Passed over 1 bytes/u);
+});
+
+for (const [what, header] of [
+  ['no length', 'Content-Type: application/vscode-jsonrpc\r\n\r\n'],
+  ['a negative length', 'Content-Length: -5\r\n\r\n'],
+  ['a length that is no number', 'Content-Length: many\r\n\r\n'],
+  ['a length with a fraction', 'Content-Length: 44.0\r\n\r\n'],
+  ['a length beyond any message', 'Content-Length: 99999999999\r\n\r\n'],
+] as const) {
+  test(`a header with ${what} is passed over, and the next message is heard`, async () => {
+    const {notes} = await heard(`${header}{"jsonrpc":"2.0","method":"note","params":"lost"}`, note('second'));
+    assert.deepEqual(notes, ['second']);
+  });
+}
+
+test('a length that is too big does not take the next message with it', async () => {
+  const body = JSON.stringify({jsonrpc: '2.0', method: 'note', params: 'first'});
+  const {notes, problems} = await heard(`Content-Length: ${body.length + 500}\r\n\r\n${body}`, note('second'));
+  // The first is all there, whatever its header says.
+  assert.deepEqual(notes, ['first', 'second']);
+  assert.match(problems.join('\n'), /gave its length as \d+ bytes, and the next message starts after \d+/u);
+});
+
+test('bytes in front of a header are passed over: a byte order mark, text, the rest of a body', async () => {
+  const {notes, problems} = await heard(
+    Buffer.concat([Buffer.from('\uFEFF', 'utf8'), note('after a mark')]),
+    Buffer.concat([Buffer.from('}}stray', 'utf8'), note('after text')]),
+  );
+  assert.deepEqual(notes, ['after a mark', 'after text']);
+  assert.equal(problems.length, 2);
+});
+
+test('header lines ending in a bare line feed are read', async () => {
+  const body = JSON.stringify({jsonrpc: '2.0', method: 'note', params: 'bare'});
+  const {notes, problems} = await heard(`Content-Length: ${Buffer.byteLength(body)}\n\n${body}`, note('second'));
+  assert.deepEqual(notes, ['bare', 'second']);
+  assert.deepEqual(problems, []);
+});
+
+test('other header lines, before or after the length, are no problem', async () => {
+  const body = JSON.stringify({jsonrpc: '2.0', method: 'note', params: 'typed'});
+  const length = `Content-Length: ${Buffer.byteLength(body)}\r\n`;
+  const type = 'Content-Type: application/vscode-jsonrpc; charset=utf-8\r\n';
+  const {notes, problems} = await heard(`${type}${length}\r\n${body}`, `${length}${type}\r\n${body}`, `content-length:${Buffer.byteLength(body)}\r\n\r\n${body}`);
+  assert.deepEqual(notes, ['typed', 'typed', 'typed']);
+  assert.deepEqual(problems, []);
+});
+
+test('a bad frame arriving a byte at a time is still only that frame', async () => {
+  const bytes = Buffer.concat([Buffer.from('Content-Length: x\r\n\r\n{"lost":true}', 'utf8'), note('grüße 😀'), note('last')]);
+  const {notes} = await heard(...[...bytes].map((byte) => Buffer.from([byte])));
+  assert.deepEqual(notes, ['grüße 😀', 'last']);
+});
+
+test('a large message is not cut where its text happens to name a header', async () => {
+  const text = `${'x'.repeat(100_000)} Content-Length: 5 and so on`;
+  const big = note(text);
+  const {notes, problems} = await heard(big.subarray(0, 50_000), big.subarray(50_000, 100_500), big.subarray(100_500), note('next'));
+  assert.deepEqual(notes, [text, 'next']);
+  assert.deepEqual(problems, []);
+});
+
+test('a server that was sent a bad frame still answers, and still exits when told to', async () => {
+  const session = await started(project({'a.feature': 'Feature: A\n'}));
+  session.raw.write('Content-Length: 12\r\n\r\n{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{}}');
+  assert.equal(await session.client.request('shutdown'), null);
+  session.client.notify('exit');
+  assert.equal(await session.exit, 0);
+  assert.ok(session.told.some(([method, params]) => method === 'window/logMessage' && /not JSON|Passed over/u.test((params as {message: string}).message)));
 });
