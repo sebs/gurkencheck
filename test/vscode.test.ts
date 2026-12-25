@@ -44,7 +44,9 @@ function editor(folders: readonly string[], options?: ClientOptions): FakeVscode
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function until(what: string, holds: () => boolean, ms = 5000): Promise<void> {
+// Generous: a server started from the sources takes most of a second, and
+// the tests of other files run at the same time.
+async function until(what: string, holds: () => boolean, ms = 15_000): Promise<void> {
   const deadline = Date.now() + ms;
   while (!holds()) {
     if (Date.now() > deadline) {

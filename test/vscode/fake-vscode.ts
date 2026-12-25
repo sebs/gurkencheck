@@ -323,7 +323,14 @@ export function fakeVscode(folderPaths: readonly string[]): FakeVscode {
       } else {
         settings.set(folder, next);
       }
-      configured.fire({affectsConfiguration: (section) => section === 'gurkencheck' || section.startsWith('gurkencheck.')});
+      // As VS Code has it: a folder's setting is a change for that folder only.
+      configured.fire({
+        affectsConfiguration: (section, scope) => {
+          const where = scope === undefined ? undefined : 'uri' in scope ? scope.uri.fsPath : scope.fsPath;
+          const named = section === 'gurkencheck' || section.startsWith('gurkencheck.');
+          return named && (folder === undefined || where === undefined || where === folder);
+        },
+      });
     },
     async quickFixes(document, line) {
       const text = document.getText().split('\n')[line] ?? '';
