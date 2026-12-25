@@ -245,3 +245,23 @@ test('a rules directory that cannot be read is an error, not an empty set', asyn
 test('a custom rule may not be named like a setting of the configuration', async () => {
   await assert.rejects(loadRules(['test/rulesdir/setting_rules']), /is called "language", a name gurkencheck keeps/u);
 });
+
+test('an ES module in a .js file of a CommonJS project is refused with what to do about it', async () => {
+  // What `npm init` leaves behind, and the README's example rule as it was named.
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'gurkencheck-commonjs-'));
+  try {
+    fs.writeFileSync(path.join(project, 'package.json'), '{"type": "commonjs"}\n');
+    fs.mkdirSync(path.join(project, 'rules'));
+    fs.writeFileSync(path.join(project, 'rules', 'no-lorem.js'), "export default {name: 'no-lorem', run: () => []};\n");
+    await assert.rejects(
+      () => loadRules([path.join(project, 'rules')]),
+      /Could not load the rule ".*no-lorem\.js": .*read as CommonJS.*name it no-lorem\.mjs/su,
+    );
+
+    fs.renameSync(path.join(project, 'rules', 'no-lorem.js'), path.join(project, 'rules', 'no-lorem.mjs'));
+    const rules = await loadRules([path.join(project, 'rules')]);
+    assert.ok(rules.has('no-lorem'));
+  } finally {
+    fs.rmSync(project, {recursive: true, force: true});
+  }
+});

@@ -55,6 +55,24 @@ function isRule(candidate: unknown): candidate is LintRule {
   );
 }
 
+
+/**
+ * What to do about a rule written as an ES module in a file Node reads as
+ * CommonJS. `npm init` writes `"type": "commonjs"` into a new package.json,
+ * and a `.js` rule with `export default` in it then fails on a syntax error
+ * that says nothing about why.
+ */
+function moduleKindHint(file: string, thrown: unknown): string {
+  const isSyntaxError = thrown instanceof Error && thrown.name === 'SyntaxError';
+  if (!isSyntaxError || !/\.[jt]s$/iu.test(file) || !/'export'|import statement|'import'/u.test(thrown.message)) {
+    return '';
+  }
+  return (
+    '. The file is read as CommonJS, as the nearest package.json has it: ' +
+    `name it ${path.basename(file).replace(/\.([jt])s$/iu, '.m$1s')} to have it read as an ES module, or set "type": "module" there.`
+  );
+}
+
 /**
  * Finds the rule in a loaded module. A rule may be the default export, a
  * named `rule` export, or - for CommonJS custom rules - the module itself.
@@ -121,7 +139,7 @@ async function loadRulesFrom(directory: string): Promise<{rule: LintRule; file: 
       module = (await import(pathToFileURL(absolute).href)) as Record<string, unknown>;
     } catch (thrown) {
       throw new Error(
-        `Could not load the rule "${absolute}": ${reasonOf(thrown)}`,
+        `Could not load the rule "${absolute}": ${reasonOf(thrown)}${moduleKindHint(absolute, thrown)}`,
       );
     }
     loaded.push({rule: extractRule(module, absolute), file: absolute});

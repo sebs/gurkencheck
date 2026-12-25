@@ -484,10 +484,13 @@ Text is written exactly as returned, so each hook ends its own lines. A module e
 
 Point `--rulesdir` at a directory of your own modules. Each exports an object with a
 `name` and a `run` function, and is called once per file. CommonJS, ES modules and
-TypeScript all work: `.js`, `.mjs`, `.cjs`, `.ts`, `.mts` and `.cts`.
+TypeScript all work: `.js`, `.mjs`, `.cjs`, `.ts`, `.mts` and `.cts`. Node reads a `.js`
+file as the nearest `package.json` has it - as CommonJS, unless that says
+`"type": "module"` - so a rule written with `export`, like this one, is best named `.mjs`,
+which is an ES module wherever it is.
 
 ```js
-// rules/no-lorem.js
+// rules/no-lorem.mjs
 const name = 'no-lorem';
 
 export default {

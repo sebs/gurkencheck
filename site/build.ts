@@ -599,8 +599,12 @@ ${codeBlock('npx gurkencheck --format ./count.mjs')}
 
 <h2>Writing your own rule</h2>
 <p>Point <code>--rulesdir</code> at a directory of your own modules. Each one exports an object
-with a <code>name</code> and a <code>run</code> function, and gets called once per file.</p>
-${codeBlock(`// rules/no-lorem.js
+with a <code>name</code> and a <code>run</code> function, and gets called once per file.
+Node reads a <code>.js</code> file as the nearest <code>package.json</code> has it &mdash; as
+CommonJS, unless that says <code>"type": "module"</code> &mdash; so a rule written with
+<code>export</code>, like this one, is best named <code>.mjs</code>, which is an ES module
+wherever it is.</p>
+${codeBlock(`// rules/no-lorem.mjs
 const name = 'no-lorem';
 
 export default {
