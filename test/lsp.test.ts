@@ -399,6 +399,17 @@ test('a client that takes no patterns outside the folder is asked for none', asy
   assert.equal(await stop(session), 0);
 });
 
+test('several errors in the configuration are told apart in the one message', async () => {
+  const root = project({'.gurkencheckrc': '{"no-such-rule": "on", "nor-this-one": "on"}', 'a.feature': 'Feature: A \n'});
+  const session = await start(root);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(
+    session.messages.map((shown) => shown.message),
+    ['gurkencheck: Error(s) in configuration file ".gurkencheckrc": Rule "no-such-rule" does not exist; Rule "nor-this-one" does not exist'],
+  );
+  assert.equal(await stop(session), 0);
+});
+
 test('quick fixes: the fix itself, and switching the rule off for the line or the file', async () => {
   const text = '# language: en\nFeature: A\n\n  Scenario: B\n    Given x  \n';
   const root = project({'.gurkencheckrc': '{"no-trailing-spaces": "on"}', 'a.feature': text});

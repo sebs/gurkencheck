@@ -276,7 +276,9 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
     }
     const read = await readConfiguration(options.config, rules);
     if (!read.ok) {
-      tell([read.message, ...(read.details ?? [])].join(' '));
+      // One line, as a message in an editor is, with the errors kept apart:
+      // run together with spaces, five of them read as one sentence.
+      tell((read.details ?? []).length > 0 ? `${read.message} ${read.details!.join('; ')}` : read.message);
       return undefined;
     }
     const language = options.language ?? read.language;
