@@ -340,18 +340,18 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
 
   /**
    * True when the server checks this file: one the search of the workspace
-   * found - which leaves out what the ignore file skips - or, as a search
-   * cannot find it, an unsaved new feature file the search will find once
-   * it is saved. One in an ignored directory or under node_modules was
-   * checked like any other, and lost its findings at the first save.
+   * found - which leaves out what the ignore file skips - or one that the
+   * search will find the next time it runs. An unsaved new file in an
+   * ignored directory or under node_modules was checked like any other,
+   * and lost its findings at the first save.
    */
   const isChecked = (file: string): boolean => {
     if (workspaceFiles.has(file)) {
       return true;
     }
-    if (fs.existsSync(file)) {
-      return false;
-    }
+    // Not found by the last search, but one the next will find: a document
+    // that is not saved yet, or a file that came to be since - made, or
+    // renamed, a moment before it was opened.
     try {
       return wouldBeFound(file, options.ignore);
     } catch {

@@ -415,3 +415,22 @@ test('a client that never answers the request to watch files still has its works
   client.notify('exit');
   await exit;
 });
+
+test('a file made a moment before it is opened is checked, and not said to be skipped', async () => {
+  const root = project({'.gurkencheckrc': '{"no-trailing-spaces": "on"}', 'a.feature': 'Feature: A\n'});
+  const session = await started(root);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+
+  // On disk, and opened before any search has seen it: a file renamed in the editor.
+  const made = path.join(root, 'renamed.feature');
+  fs.writeFileSync(made, 'Feature: Renamed \n');
+  const uri = pathToFileURL(made).href;
+  session.client.notify('textDocument/didOpen', {textDocument: {uri, version: 1, text: 'Feature: Renamed \n'}});
+  await new Promise((resolve) => setTimeout(resolve, 150));
+
+  const published = session.told.filter(([method]) => method === 'textDocument/publishDiagnostics').map(([, params]) => params as {uri: string; diagnostics: unknown[]});
+  assert.equal(published.findLast((params) => params.uri === uri)?.diagnostics.length, 1);
+  assert.deepEqual(session.told.filter(([method]) => method === 'window/logMessage'), []);
+  session.client.notify('exit');
+  await session.exit;
+});
