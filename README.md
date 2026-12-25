@@ -630,7 +630,8 @@ point (`dist/vscode/extension.cjs`), while `exports` is what `import 'gurkenchec
 `require('gurkencheck')` load. `src/vscode/client.ts` is the language client, and
 `gurkencheck lsp` is the server it starts. To try a change, open the repository in VS Code
 and run the extension with **Run > Start Debugging** after `npm run build`, or install the
-`.vsix` with **Extensions: Install from VSIX…**. Use `@vscode/vsce`, as the script does: the
+`.vsix` with **Extensions: Install from VSIX…**. The extension's page on the Marketplace is
+`src/vscode/README.md`, which the script packs in place of this file. Use `@vscode/vsce`, as the script does: the
 old `vsce` package only accepts an entry point ending in `.js`, and reports
 `extension.cjs` as missing.
 

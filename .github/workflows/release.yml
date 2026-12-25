@@ -71,7 +71,8 @@ jobs:
           mkdir -p release-artifacts
           npm pack --pack-destination release-artifacts
 
-      # The same build as the VS Code extension. Pinned rather than @latest so
+      # The same build as the VS Code extension, with a page of its own for the
+      # Marketplace: the README is the npm package's. Pinned rather than @latest so
       # a run is reproducible; a global install cannot come out of the
       # lockfile, hence the ignore.
       - name: Install vsce
@@ -81,7 +82,7 @@ jobs:
         env:
           PKG_VERSION: ${{ steps.package.outputs.version }}
         run: |
-          vsce package --out "release-artifacts/gurkencheck-${PKG_VERSION}.vsix"
+          vsce package --readme-path src/vscode/README.md --out "release-artifacts/gurkencheck-${PKG_VERSION}.vsix"
           ls -la release-artifacts
 
       # The extension runs on what is in the .vsix and nothing else, and 0.4.0

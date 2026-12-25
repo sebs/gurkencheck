@@ -13,6 +13,8 @@ const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.me
   dependencies?: Record<string, string>;
   contributes: {configuration: {properties: Record<string, {scope: string}>}};
   activationEvents: string[];
+  icon: string;
+  scripts: Record<string, string>;
 };
 
 test('the VS Code extension is packed with the packages it runs on', () => {
@@ -56,4 +58,23 @@ test('main, loaded by something that is not VS Code, is the library', async () =
   assert.deepEqual(Object.keys(viaMain).sort(), Object.keys(library).sort());
   assert.equal(viaMain['lint'], library['lint']);
   assert.equal(viaMain['activate'], undefined);
+});
+
+test('the extension is packed with an icon, the licence and a page of its own', () => {
+  // vsce packs what `files` lists: the licence was left out with everything
+  // else, and the Marketplace showed the npm package's README, which opens
+  // with `npm install`.
+  assert.ok(manifest.files.includes('LICENSE'));
+  assert.ok(manifest.files.includes(manifest.icon));
+  assert.ok(fs.existsSync(new URL(`../${manifest.icon}`, import.meta.url)));
+  const page = /--readme-path (\S+)/u.exec(manifest.scripts['package:vscode']!)?.[1];
+  assert.equal(page, 'src/vscode/README.md');
+  const release = fs.readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
+  assert.ok(release.includes(`vsce package --readme-path ${page} `), 'the release packs the same page');
+
+  // Every setting the extension has is on that page.
+  const text = fs.readFileSync(new URL(`../${page}`, import.meta.url), 'utf8');
+  for (const setting of Object.keys(manifest.contributes.configuration.properties)) {
+    assert.ok(text.includes(`\`${setting}\``), setting);
+  }
 });
