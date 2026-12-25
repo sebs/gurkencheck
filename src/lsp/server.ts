@@ -72,6 +72,9 @@ export interface ServerOptions {
   settleMs?: number;
 }
 
+/** The name the request to watch files is made, and taken back, under. */
+const WATCHED_FILES = 'gurkencheck-watched-files';
+
 /** The default wait after a change: under what reads as a pause. */
 const DEFAULT_SETTLE_MS = 150;
 
@@ -395,6 +398,49 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
     }
   };
 
+  /** What the client was last asked to watch. */
+  let watched: string | undefined;
+  /** The asking itself, so that one request follows the other. */
+  let asking: Promise<void> = Promise.resolve();
+
+  /**
+   * Asks the client to watch what there is to watch, after each run over
+   * the workspace, when that is not what it watches already. Asked once,
+   * after the first run, the list was that run's for good: a file the
+   * configuration came to extend later - or extended all along, behind a
+   * mistake that kept the configuration from being read at the start - was
+   * never watched.
+   */
+  const watch = (): void => {
+    if (!watchers.dynamic || shuttingDown || unusable !== undefined) {
+      return;
+    }
+    const wanted = watchersFor();
+    const key = JSON.stringify(wanted);
+    if (key === watched) {
+      return;
+    }
+    const before = watched;
+    watched = key;
+    // One after the other, and not waited for by the runs: a client that
+    // never answers is not one the workspace stops being checked for.
+    asking = asking.then(async () => {
+      try {
+        if (before !== undefined) {
+          // `unregisterations` is how the protocol spells it.
+          await connection.request('client/unregisterCapability', {
+            unregisterations: [{id: WATCHED_FILES, method: 'workspace/didChangeWatchedFiles'}],
+          });
+        }
+        await connection.request('client/registerCapability', {
+          registrations: [{id: WATCHED_FILES, method: 'workspace/didChangeWatchedFiles', registerOptions: {watchers: wanted}}],
+        });
+      } catch (thrown) {
+        log(`The client would not watch files: ${reasonOf(thrown)}`);
+      }
+    });
+  };
+
   const runWorkspace = (): Promise<void> => {
     if (workspaceRun !== undefined) {
       workspaceAgain = true;
@@ -408,6 +454,7 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
         } catch (thrown) {
           log(`Checking the workspace failed: ${thrown instanceof Error ? (thrown.stack ?? thrown.message) : String(thrown)}`);
         }
+        watch();
       } while (workspaceAgain && !shuttingDown);
     })().finally(() => {
       workspaceRun = undefined;
@@ -587,21 +634,7 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
   });
 
   connection.onNotification('initialized', () => {
-    void runWorkspace().then(() => {
-      if (watchers.dynamic && !shuttingDown && unusable === undefined) {
-        connection
-          .request('client/registerCapability', {
-            registrations: [
-              {
-                id: 'gurkencheck-watched-files',
-                method: 'workspace/didChangeWatchedFiles',
-                registerOptions: {watchers: watchersFor()},
-              },
-            ],
-          })
-          .catch((thrown: unknown) => log(`The client would not watch files: ${reasonOf(thrown)}`));
-      }
-    });
+    void runWorkspace();
   });
 
   /**

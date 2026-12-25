@@ -391,3 +391,27 @@ test('an open feature file that is not checked is said in the log, once', async 
   session.client.notify('exit');
   await session.exit;
 });
+
+test('a client that never answers the request to watch files still has its workspace checked', async () => {
+  const root = project({'.gurkencheckrc': '{"no-trailing-spaces": "on"}', 'a.feature': 'Feature: A\n'});
+  const toServer = new PassThrough();
+  const toClient = new PassThrough();
+  const client = new Connection(toClient, toServer);
+  const published: {uri: string; diagnostics: unknown[]}[] = [];
+  client.onNotification('textDocument/publishDiagnostics', (params) => published.push(params as (typeof published)[number]));
+  client.onRequest('client/registerCapability', () => new Promise(() => {}));
+  const exit = serve(new Connection(toServer, toClient), {settleMs: 5});
+  await client.request('initialize', {
+    rootUri: pathToFileURL(root).href,
+    capabilities: {workspace: {didChangeWatchedFiles: {dynamicRegistration: true}}},
+  });
+  client.notify('initialized', {});
+  await new Promise((resolve) => setTimeout(resolve, 100));
+
+  fs.writeFileSync(path.join(root, 'a.feature'), 'Feature: A \n');
+  client.notify('workspace/didChangeWatchedFiles', {changes: []});
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(published.at(-1)?.diagnostics.length, 1);
+  client.notify('exit');
+  await exit;
+});

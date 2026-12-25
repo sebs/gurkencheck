@@ -53,6 +53,9 @@ interface Session {
   sent: PublishDiagnosticsParams[];
   /** What the server asked to have watched, as it asked. */
   watched: Promise<(string | {baseUri: string; pattern: string})[]>;
+  /** Every time it asked, and every request it took back. */
+  registered: (string | {baseUri: string; pattern: string})[][];
+  unregistered: string[];
 }
 
 async function start(
@@ -96,9 +99,17 @@ async function start(
   const watched = new Promise<(string | {baseUri: string; pattern: string})[]>((resolve) => {
     registered = resolve;
   });
+  const registrations: (string | {baseUri: string; pattern: string})[][] = [];
+  const unregistered: string[] = [];
   client.onRequest('client/registerCapability', (raw) => {
-    const {registrations} = raw as {registrations: {registerOptions: {watchers: {globPattern: string | {baseUri: string; pattern: string}}[]}}[]};
-    registered(registrations.flatMap((registration) => registration.registerOptions.watchers.map((watcher) => watcher.globPattern)));
+    const asked = raw as {registrations: {registerOptions: {watchers: {globPattern: string | {baseUri: string; pattern: string}}[]}}[]};
+    const patterns = asked.registrations.flatMap((registration) => registration.registerOptions.watchers.map((watcher) => watcher.globPattern));
+    registrations.push(patterns);
+    registered(patterns);
+    return null;
+  });
+  client.onRequest('client/unregisterCapability', (raw) => {
+    unregistered.push(...(raw as {unregisterations: {id: string}[]}).unregisterations.map((entry) => entry.id));
     return null;
   });
 
@@ -117,6 +128,8 @@ async function start(
     published,
     sent,
     watched,
+    registered: registrations,
+    unregistered,
     diagnostics(uri, until = () => true) {
       const key = real(uri);
       const last = published.get(key);
@@ -409,6 +422,37 @@ test('the configuration and the ignore file are watched in the folders above the
   fs.writeFileSync(path.join(repository, '.gurkencheckrc'), '{"no-trailing-spaces": "on", "no-unnamed-scenarios": "on"}');
   session.client.notify('workspace/didChangeWatchedFiles', {changes: [{uri: uriOf(repository, '.gurkencheckrc'), type: 2}]});
   assert.deepEqual(rulesOf(await session.diagnostics(uri, (d) => d.length === 2)), ['no-trailing-spaces', 'no-unnamed-scenarios']);
+  assert.equal(await stop(session), 0);
+});
+
+test('a file the configuration comes to extend later is watched from then on', async () => {
+  const root = fs.realpathSync.native(
+    project({
+      '.gurkencheckrc': '{"no-trailing-spaces": "on"',
+      'team/base.json': '{"no-unnamed-scenarios": "on"}',
+      'a.feature': 'Feature: A \n\n  Scenario:\n    Given x\n',
+    }),
+  );
+  const session = await start(root, {}, {dynamicRegistration: true, relativePatternSupport: true});
+  const base = {baseUri: pathToFileURL(path.join(root, 'team')).href, pattern: 'base.json'};
+  const watchesBase = (patterns: (string | {baseUri: string; pattern: string})[]): boolean =>
+    patterns.some((pattern) => typeof pattern !== 'string' && pattern.baseUri === base.baseUri && pattern.pattern === base.pattern);
+  // The configuration cannot be read: nothing is known of what it extends.
+  assert.equal(watchesBase(await session.watched), false);
+
+  // Repaired, and extending a file: asked again, with that file.
+  fs.writeFileSync(path.join(root, '.gurkencheckrc'), '{"extends": "./team/base.json", "no-trailing-spaces": "on"}');
+  session.client.notify('workspace/didChangeWatchedFiles', {changes: [{uri: uriOf(root, '.gurkencheckrc'), type: 2}]});
+  await session.diagnostics(uriOf(root, 'a.feature'), (d) => d.length === 2);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(session.registered.length, 2);
+  assert.equal(watchesBase(session.registered[1]!), true);
+  assert.deepEqual(session.unregistered, ['gurkencheck-watched-files']);
+
+  // Nothing new to watch: not asked again.
+  session.client.notify('workspace/didChangeWatchedFiles', {changes: [{uri: uriOf(root, 'a.feature'), type: 2}]});
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(session.registered.length, 2);
   assert.equal(await stop(session), 0);
 });
 
