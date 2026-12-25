@@ -480,10 +480,6 @@ export async function watch(
   watchOutside();
 
   await runCheck();
-  diagnostics.report({
-    level: 'notice',
-    message: '\nWatching for changes. Press Ctrl-C to stop.',
-  });
 
   return await new Promise<number>((resolve) => {
     let stopped = false;
@@ -510,6 +506,13 @@ export async function watch(
     stopWatching = stop;
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);
+    // Said only now that it is true. Said before the two lines above, there
+    // was a moment in which Ctrl-C - or a script that had waited for these
+    // words - ended the process the way a signal does, not with exit code 0.
+    diagnostics.report({
+      level: 'notice',
+      message: '\nWatching for changes. Press Ctrl-C to stop.',
+    });
 
     // A watcher may have given up while the first pass was running, in which
     // case there is nothing left to wait for.
