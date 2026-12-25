@@ -49,6 +49,8 @@ interface Session {
   diagnostics(uri: string, until?: (diagnostics: Diagnostic[]) => boolean): Promise<Diagnostic[]>;
   /** Every file diagnostics were published for. */
   published: Map<string, PublishDiagnosticsParams>;
+  /** Everything published, in order and under the URI it was sent with. */
+  sent: PublishDiagnosticsParams[];
 }
 
 async function start(root: string, options: ServerOptions = {}): Promise<Session> {
@@ -57,11 +59,12 @@ async function start(root: string, options: ServerOptions = {}): Promise<Session
   const server = new Connection(toServer, toClient);
   const client = new Connection(toClient, toServer);
   const published = new Map<string, PublishDiagnosticsParams>();
+  const sent: PublishDiagnosticsParams[] = [];
   const waiting: {uri: string; until: (diagnostics: Diagnostic[]) => boolean; resolve: (d: Diagnostic[]) => void}[] = [];
   const messages: {type: number; message: string}[] = [];
 
-  // Matched by the file's real path: the server names a file it was not
-  // told about by where it really is, which on macOS is behind a link.
+  // Matched by the file's real path, so that a test may name a file through
+  // a link or not: on macOS the temporary directory is behind one.
   const real = (uri: string): string => {
     const file = new URL(uri).pathname;
     try {
@@ -73,6 +76,7 @@ async function start(root: string, options: ServerOptions = {}): Promise<Session
 
   client.onNotification('textDocument/publishDiagnostics', (raw) => {
     const params = raw as PublishDiagnosticsParams;
+    sent.push(params);
     published.set(real(params.uri), params);
     for (const waiter of [...waiting]) {
       if (waiter.uri === real(params.uri) && waiter.until(params.diagnostics)) {
@@ -97,6 +101,7 @@ async function start(root: string, options: ServerOptions = {}): Promise<Session
     exit,
     messages,
     published,
+    sent,
     diagnostics(uri, until = () => true) {
       const key = real(uri);
       const last = published.get(key);
@@ -240,6 +245,60 @@ test('a duplicate typed and then thrown away is gone from both files once the do
   session.client.notify('textDocument/didClose', {textDocument: {uri}});
   await session.diagnostics(uri, (d) => d.length === 0);
   await session.diagnostics(uriOf(root, 'one.feature'), (d) => d.length === 0);
+  assert.equal(await stop(session), 0);
+});
+
+test('a folder named through a link gets its findings under the name the editor uses', async () => {
+  const real = project({
+    '.gurkencheckrc': '{"no-trailing-spaces": "on"}',
+    'features/a.feature': 'Feature: A \n',
+    'features/b.feature': 'Feature: B \n',
+  });
+  const link = `${real}-link`;
+  fs.symlinkSync(real, link);
+  projects.push(link);
+
+  const session = await start(link);
+  const uri = uriOf(link, 'features/a.feature');
+  await session.diagnostics(uri, (d) => d.length === 1);
+  await session.diagnostics(uriOf(link, 'features/b.feature'), (d) => d.length === 1);
+  // Not under where the folder really is: the editor knows no such files.
+  const below = `${pathToFileURL(link).href}/`;
+  assert.deepEqual(session.sent.filter((params) => !params.uri.startsWith(below)), []);
+
+  // Opened, fixed and closed: one set of findings throughout, and none left.
+  session.client.notify('textDocument/didOpen', {textDocument: {uri, version: 1, text: 'Feature: A \n'}});
+  session.client.notify('textDocument/didChange', {textDocument: {uri, version: 2}, contentChanges: [{text: 'Feature: A\n'}]});
+  await session.diagnostics(uri, (d) => d.length === 0);
+  fs.writeFileSync(path.join(link, 'features/a.feature'), 'Feature: A\n');
+  session.client.notify('textDocument/didSave', {textDocument: {uri}});
+  session.client.notify('textDocument/didClose', {textDocument: {uri}});
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(session.sent.filter((params) => !params.uri.startsWith(below)), []);
+  const last = new Map(session.sent.map((params) => [params.uri, params.diagnostics.length]));
+  assert.deepEqual([...last], [[uri, 0], [uriOf(link, 'features/b.feature'), 1]]);
+  assert.equal(await stop(session), 0);
+});
+
+test('a file opened under another spelling of its name leaves nothing behind under the first', async () => {
+  const root = project({'.gurkencheckrc': '{"no-trailing-spaces": "on"}', 'a.feature': 'Feature: A \n'});
+  const session = await start(root);
+  const plain = uriOf(root, 'a.feature');
+  await session.diagnostics(plain, (d) => d.length === 1);
+
+  // The same file, as another client might spell it.
+  const spelt = plain.replace('file:///', 'file://localhost/');
+  session.client.notify('textDocument/didOpen', {textDocument: {uri: spelt, version: 1, text: 'Feature: A \n'}});
+  await session.diagnostics(spelt, (d) => d.length === 1);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const last = new Map(session.sent.map((params) => [params.uri, params.diagnostics.length]));
+  assert.deepEqual([...last], [[plain, 0], [spelt, 1]]);
+
+  // Closed again: back under the first, and gone from the second.
+  session.client.notify('textDocument/didClose', {textDocument: {uri: spelt}});
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const after = new Map(session.sent.map((params) => [params.uri, params.diagnostics.length]));
+  assert.deepEqual([...after], [[plain, 1], [spelt, 0]]);
   assert.equal(await stop(session), 0);
 });
 

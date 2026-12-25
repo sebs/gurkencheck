@@ -123,6 +123,18 @@ function toPath(uri: string): string | undefined {
   }
 }
 
+/** The path a `file:` URI spells out, links and letter case left as they are. */
+function toNamedPath(uri: string): string | undefined {
+  if (!uri.startsWith('file:')) {
+    return undefined;
+  }
+  try {
+    return path.resolve(fileURLToPath(uri));
+  } catch {
+    return undefined;
+  }
+}
+
 function isInside(directory: string, file: string): boolean {
   const relative = path.relative(directory, file);
   return relative !== '' && !relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative);
@@ -148,6 +160,13 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
   /** The last problem told to the user, so a broken file is said once. */
   let lastProblem: string | undefined;
   let root = process.cwd();
+  /**
+   * The folder as the editor names it: `root` itself, or a link to it, or
+   * the same path in another case on a disk that ignores case.
+   */
+  let rootAsNamed = root;
+  /** The URI each file's findings were last sent under. */
+  const publishedAs = new Map<string, string>();
   let initialized = false;
   let shuttingDown = false;
   let watchers: {dynamic: boolean; relative: boolean} = {dynamic: false, relative: false};
@@ -166,7 +185,22 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
     lastProblem = message;
   };
 
-  const uriOf = (file: string): string => documents.get(file)?.uri ?? pathToFileURL(file).href;
+  /**
+   * What the editor calls a file. An open one is called what the editor
+   * opened it as. One nobody opened is placed below the folder as the editor
+   * names it - not below where the folder really is, which is where the
+   * search found it: named that way, a folder reached through a link had
+   * all its findings under paths outside the workspace, and each file a
+   * second set of them once it was opened.
+   */
+  const uriOf = (file: string): string => {
+    const open = documents.get(file)?.uri;
+    if (open !== undefined) {
+      return open;
+    }
+    const named = rootAsNamed !== root && isInside(root, file) ? path.join(rootAsNamed, path.relative(root, file)) : file;
+    return pathToFileURL(named).href;
+  };
 
   /** Sends a file's findings, or none, to the editor. */
   const publish = (file: string, errors: readonly RuleError[], lines: readonly string[] | undefined): void => {
@@ -178,6 +212,17 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
       shown.delete(file);
     } else {
       shown.set(file, entries);
+    }
+    // Opened or closed since, under another spelling of its name: what was
+    // shown under the old one would stay there for good.
+    const before = publishedAs.get(file);
+    if (before !== undefined && before !== uri) {
+      connection.notify('textDocument/publishDiagnostics', {uri: before, diagnostics: []});
+    }
+    if (entries.length === 0) {
+      publishedAs.delete(file);
+    } else {
+      publishedAs.set(file, uri);
     }
     const document = documents.get(file);
     connection.notify('textDocument/publishDiagnostics', {
@@ -396,6 +441,8 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
       }
     }
     root = process.cwd();
+    const asNamed = folder === undefined ? undefined : toNamedPath(folder);
+    rootAsNamed = asNamed !== undefined && canonical(asNamed) === root ? asNamed : root;
     if ((params.workspaceFolders?.length ?? 0) > 1) {
       log(`Serving the first workspace folder, "${root}", only: a server serves one folder.`);
     }
