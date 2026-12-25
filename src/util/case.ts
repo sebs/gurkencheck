@@ -19,12 +19,20 @@ const DIGIT = String.raw`\p{Nd}`;
 const WORD = new RegExp(
   [
     `[${UPPER}]{2,}(?=[${UPPER}][${LOWER}]+[${DIGIT}]*|(?![${UPPER}${LOWER}${DIGIT}]))`,
-    `[${UPPER}]?[${LOWER}]+[${DIGIT}]*`,
+    // Small letters carry a word on through digits, however often the two
+    // take turns: e2e, i18n, k8s and base64url are each one word. Only a
+    // capital starts the next one, so they could never pass kebab-case
+    // while a digit ended the word - the hint was "e2-e".
+    `[${UPPER}]?[${LOWER}]+(?:[${DIGIT}]+[${LOWER}]*)*`,
+    // The same word with its first letter a capital, as PascalCase writes
+    // it: E2e, K8s, I18n.
+    `[${UPPER}][${DIGIT}]+[${LOWER}]+(?:[${DIGIT}]+[${LOWER}]*)*`,
     // A capital followed by a small letter starts the next word, so OAuth
     // is O and Auth rather than OA and uth.
     `[${UPPER}]+(?![${LOWER}])[${DIGIT}]*`,
-    // Digits and the small letters after them are one word: 2fa, 3d, 4k.
-    `[${DIGIT}]+[${LOWER}]*`,
+    // Digits and the small letters after them are one word: 2fa, 3d, 4k -
+    // and 6in4 and 1080p60, as above.
+    `[${DIGIT}]+(?:[${LOWER}]+[${DIGIT}]*)*`,
   ].join('|'),
   'gu',
 );

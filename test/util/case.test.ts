@@ -64,6 +64,37 @@ test('a word may start with digits', () => {
   assert.equal(kebabCase('4k-video'), '4k-video');
 });
 
+test('small letters and digits taking turns are one word', () => {
+  for (const name of ['e2e', 'i18n', 'k8s', 'a11y', 'l10n', 'base64url', 'sha256sum', 'web3js', '6in4', '1080p60']) {
+    assert.deepEqual(words(name), [name]);
+  }
+  assert.equal(kebabCase('e2e-smoke'), 'e2e-smoke');
+  assert.equal(kebabCase('ipv4-to-6in4'), 'ipv4-to-6in4');
+  assert.equal(snakeCase('e2e_checkout'), 'e2e_checkout');
+  assert.equal(camelCase('e2e smoke'), 'e2eSmoke');
+  assert.equal(pascalCase('e2e-smoke'), 'E2eSmoke');
+});
+
+test('a name written in a style reads as written in it', () => {
+  // Otherwise the rule refuses the very name it suggested.
+  const styles = [pascalCase, titleCase, camelCase, kebabCase, snakeCase];
+  for (const name of ['e2e-smoke', 'k8s pod', 'i18n', 'ipv4_to_6in4', 'base64url', 'user-2fa', 'OAuth2Login', '1080p60 video']) {
+    for (const style of styles) {
+      assert.equal(style(style(name)), style(name), `${style.name} of "${name}"`);
+    }
+  }
+  assert.deepEqual(words('E2eSmoke'), ['E2e', 'Smoke']);
+  assert.deepEqual(words('K8sPod'), ['K8s', 'Pod']);
+});
+
+test('a capital still starts a word after digits', () => {
+  assert.deepEqual(words('e2eSmoke'), ['e2e', 'Smoke']);
+  assert.deepEqual(words('E2ESmoke'), ['E2', 'E', 'Smoke']);
+  assert.equal(pascalCase('E2ESmoke'), 'E2ESmoke');
+  assert.equal(pascalCase('Base64Url'), 'Base64Url');
+  assert.equal(kebabCase('Base64Url'), 'base64-url');
+});
+
 test('an emoji in a name is part of a word, not dropped', () => {
   assert.equal(kebabCase('🚀-launch'), '🚀-launch');
   assert.equal(kebabCase('👨‍👩‍👧-family'), '👨‍👩‍👧-family');

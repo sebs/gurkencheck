@@ -81,3 +81,21 @@ test('a name with no letters or digits gets no example of an empty name', async 
     ['File names should be written in kebab-case, but "___" holds no letters or digits to write that way'],
   );
 });
+
+test('a name with a word such as e2e or i18n in it can be written in every style', async () => {
+  const {parseFeature} = await import('../../../src/gherkin/parse.ts');
+  const {newRunContext} = await import('../../../src/rules.ts');
+  const accepted: [string, string][] = [
+    ['e2e-smoke', 'kebab-case'],
+    ['i18n', 'kebab-case'],
+    ['k8s-pod', 'kebab-case'],
+    ['ipv4_to_6in4', 'snake_case'],
+    ['e2eSmoke', 'camelCase'],
+    ['E2eSmoke', 'PascalCase'],
+    ['E2e Smoke', 'Title Case'],
+  ];
+  for (const [name, style] of accepted) {
+    const {feature, file} = parseFeature(`features/${name}.feature`, 'Feature: A\n');
+    assert.deepEqual(await rule.run(feature, file, {style}, newRunContext()), [], `${name} in ${style}`);
+  }
+});
