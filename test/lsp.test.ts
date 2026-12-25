@@ -341,6 +341,26 @@ test('a new file that is not saved yet is checked', async () => {
   assert.equal(await stop(session), 0);
 });
 
+test('a new file that is not saved yet is not checked where the search would skip it once saved', async () => {
+  const root = project({
+    '.gurkencheckrc': '{"no-trailing-spaces": "on"}',
+    '.gurkencheckignore': 'drafts/\n*.wip.feature\n',
+    'a.feature': 'Feature: A \n',
+  });
+  const session = await start(root);
+  await session.diagnostics(uriOf(root, 'a.feature'), (d) => d.length === 1);
+  for (const name of ['drafts/new.feature', 'node_modules/pkg/new.feature', '.hidden/new.feature', 'half.wip.feature', '../outside.feature']) {
+    const uri = uriOf(root, name);
+    session.client.notify('textDocument/didOpen', {textDocument: {uri, version: 1, text: 'Feature: New \n'}});
+    assert.deepEqual(await session.diagnostics(uri), [], name);
+  }
+  // One the search will find is checked, in a directory that is not there yet either.
+  const uri = uriOf(root, 'features/new.feature');
+  session.client.notify('textDocument/didOpen', {textDocument: {uri, version: 1, text: 'Feature: New \n'}});
+  assert.deepEqual(rulesOf(await session.diagnostics(uri, (d) => d.length > 0)), ['no-trailing-spaces']);
+  assert.equal(await stop(session), 0);
+});
+
 test('a broken configuration is said, once, and nothing is checked', async () => {
   const root = project({'.gurkencheckrc': '{"no-such-rule": "on"}', 'a.feature': 'Feature: A \n'});
   const session = await start(root);

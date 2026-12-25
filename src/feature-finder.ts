@@ -4,7 +4,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import {escapeGlob, globRoot, globStream, globSync, isDirectoryIgnored, literalPath} from './util/glob.ts';
+import {escapeGlob, globRoot, globStream, globSync, isDirectoryIgnored, isFileIgnored, literalPath} from './util/glob.ts';
 
 /** The ignore file looked for when `--ignore` is not given. */
 export const DEFAULT_IGNORE_FILE_NAME = '.gurkencheckignore';
@@ -362,6 +362,25 @@ function readIgnoreList(ignoreArgument: readonly string[] | undefined): IgnoreLi
     patterns: readIgnorePatterns(ignoreArgument, file ?? DEFAULT_IGNORE_FILE_NAME),
     base: file === undefined ? process.cwd() : path.dirname(file),
   };
+}
+
+/**
+ * True when a search of the working directory would find this feature file
+ * once it is saved: it is below that directory, nothing on the way to it -
+ * nor the file itself - is hidden by a name starting with a dot, and the
+ * ignore patterns do not skip it. For a file that is not on disk yet, which
+ * no search can find: an editor's new document.
+ */
+export function wouldBeFound(file: string, ignoreArgument?: readonly string[]): boolean {
+  const relative = path.relative(process.cwd(), path.resolve(file));
+  if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative) || !isFeatureFile(file)) {
+    return false;
+  }
+  if (relative.split(path.sep).some((segment) => segment.startsWith('.'))) {
+    return false;
+  }
+  const ignore = readIgnoreList(ignoreArgument);
+  return !isFileIgnored(file, ignore.patterns, ignore.base);
 }
 
 /**

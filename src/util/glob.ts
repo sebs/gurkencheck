@@ -402,6 +402,19 @@ export function isDirectoryIgnored(
   return isIgnored(relativePath, ignore.map((pattern) => toIgnoreRule(pattern, ignoreCase)), true);
 }
 
+/**
+ * True when the ignore patterns skip this file - it, or a directory on the
+ * way to it, matches - read from `ignoreBase`. The file need not exist.
+ */
+export function isFileIgnored(file: string, ignore: readonly string[], ignoreBase: string = process.cwd()): boolean {
+  const relativePath = path.relative(ignoreBase, path.resolve(file)).split(path.sep).join('/');
+  if (relativePath === '' || relativePath.startsWith('../') || relativePath === '..') {
+    return false;
+  }
+  const ignoreCase = ignoresCase(ignoreBase);
+  return isIgnored(relativePath, ignore.map((pattern) => toIgnoreRule(pattern, ignoreCase)));
+}
+
 /** A relative path with forward slashes, and without the ../ it starts with. */
 function withoutLeadingParents(relativePath: string): string {
   const segments = relativePath.split(path.sep);

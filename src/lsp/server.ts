@@ -28,7 +28,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {DEFAULT_CONFIG_FILE_NAME, readConfiguration} from '../config-parser.ts';
-import {DEFAULT_IGNORE_FILE_NAME, findFeatureFiles} from '../feature-finder.ts';
+import {DEFAULT_IGNORE_FILE_NAME, findFeatureFiles, wouldBeFound} from '../feature-finder.ts';
 import {isDocumented} from '../formatters/sarif.ts';
 import {isKnownLanguage, unknownLanguageMessage} from '../gherkin/dialects.ts';
 import {toLines} from '../gherkin/parse.ts';
@@ -104,12 +104,10 @@ function canonical(file: string): string {
   try {
     return fs.realpathSync.native(file);
   } catch {
-    // Not saved yet: where its folder really is.
-    try {
-      return path.join(fs.realpathSync.native(path.dirname(file)), path.basename(file));
-    } catch {
-      return file;
-    }
+    // Not saved yet: below where the nearest folder that is there really
+    // is - its own, or for a file in a folder still to be made, one above.
+    const parent = path.dirname(file);
+    return parent === file ? file : path.join(canonical(parent), path.basename(file));
   }
 }
 
@@ -299,10 +297,24 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
   /**
    * True when the server checks this file: one the search of the workspace
    * found - which leaves out what the ignore file skips - or, as a search
-   * cannot find it, an unsaved new feature file in the workspace.
+   * cannot find it, an unsaved new feature file the search will find once
+   * it is saved. One in an ignored directory or under node_modules was
+   * checked like any other, and lost its findings at the first save.
    */
-  const isChecked = (file: string): boolean =>
-    workspaceFiles.has(file) || (file.endsWith('.feature') && isInside(root, file) && !fs.existsSync(file));
+  const isChecked = (file: string): boolean => {
+    if (workspaceFiles.has(file)) {
+      return true;
+    }
+    if (fs.existsSync(file)) {
+      return false;
+    }
+    try {
+      return wouldBeFound(file, options.ignore);
+    } catch {
+      // An ignore file that cannot be read: said by the run over the workspace.
+      return false;
+    }
+  };
 
   // Checking the workspace, one run at a time: one asked for while another
   // is going is run once that one is done, and asks in between are one ask.
