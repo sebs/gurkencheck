@@ -11,5 +11,5 @@ Feature: Test for the keywords-in-logical-order rule
 
   Rule: Scenarios in a rule should be checked, too
     Scenario: Bad scenario in a Rule for keywords-in-logical-order rule
+      Given a succeeding given step, also bar
       When a succeeding when step, which is okay
-      Given a succeeding given step, also bad
