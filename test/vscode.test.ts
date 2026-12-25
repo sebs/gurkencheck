@@ -283,3 +283,21 @@ test('stopping a server that goes before it has answered does not wait for good'
   assert.equal(stopped, 'stopped');
   assert.deepEqual(fake.errors, []);
 });
+
+test('what a server says names its folder where more than one is open', async () => {
+  const broken = project({'.gurkencheckrc': '{"no-such-rule": "on"}', 'a.feature': 'Feature: A\n'});
+  const fine = project({'.gurkencheckrc': TRAILING, 'legacy/.hidden.feature': '', 'b.feature': 'Feature: B\n'});
+  const fake = editor([broken, fine]);
+  await until('the refusal of the configuration', () => fake.errors.length === 1);
+  const said = `[${path.basename(broken)}] gurkencheck: Error(s) in configuration file ".gurkencheckrc": Rule "no-such-rule" does not exist`;
+  assert.equal(fake.errors[0]!.message, said);
+  // And in the channel the two servers share.
+  await until('the line in the output', () => fake.output.some((line) => line.startsWith(`[${path.basename(broken)}] Error(s) in configuration file`)));
+});
+
+test('with one folder open there is nothing to tell apart, and no name', async () => {
+  const broken = project({'.gurkencheckrc': '{"no-such-rule": "on"}', 'a.feature': 'Feature: A\n'});
+  const fake = editor([broken]);
+  await until('the refusal of the configuration', () => fake.errors.length === 1);
+  assert.equal(fake.errors[0]!.message, 'gurkencheck: Error(s) in configuration file ".gurkencheckrc": Rule "no-such-rule" does not exist');
+});

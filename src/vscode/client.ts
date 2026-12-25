@@ -138,6 +138,16 @@ class FolderServer {
       });
   }
 
+  /**
+   * What a server said, with the folder it said it of where more than one
+   * is open. Every folder's server writes to the one channel, and a server
+   * names files relative to its folder: `Error(s) in configuration file
+   * ".gurkencheckrc"` said nothing about which of six that was.
+   */
+  #named(message: string): string {
+    return (this.#api.workspace.workspaceFolders?.length ?? 0) > 1 ? `[${this.#folder.name}] ${message}` : message;
+  }
+
   /** The folder this server serves. */
   get folder(): vscode.WorkspaceFolder {
     return this.#folder;
@@ -199,10 +209,10 @@ class FolderServer {
 
     const connection = new Connection(child.stdout, child.stdin);
     this.#connection = connection;
-    connection.onProblem = (message) => this.#output.appendLine(message);
+    connection.onProblem = (message) => this.#output.appendLine(this.#named(message));
     connection.onNotification('textDocument/publishDiagnostics', (raw) => this.#show(raw as PublishDiagnosticsParams));
     connection.onNotification('window/logMessage', (raw) => {
-      this.#output.appendLine((raw as {message: string}).message);
+      this.#output.appendLine(this.#named((raw as {message: string}).message));
     });
     connection.onNotification('window/showMessage', (raw) => {
       const {type, message} = raw as {type: number; message: string};
@@ -212,7 +222,7 @@ class FolderServer {
           : type === MessageType.Warning
             ? this.#api.window.showWarningMessage
             : this.#api.window.showInformationMessage;
-      void show(message);
+      void show(this.#named(message));
     });
     connection.onRequest('client/registerCapability', (raw) => {
       this.#register(raw as {registrations: {id: string; method: string; registerOptions?: {watchers?: FileSystemWatcher[]}}[]});
