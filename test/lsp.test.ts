@@ -292,6 +292,27 @@ test('a finding that names another file names it as the command line does', asyn
   assert.equal(await stop(session), 0);
 });
 
+test('a document opened while the workspace is being checked still gets its findings across files', async () => {
+  const root = project({
+    // Slow enough for a document to be opened while the run is going.
+    'rules/slow.mjs': "export default {name: 'slow', run: async () => { await new Promise((resolve) => setTimeout(resolve, 150)); return []; }};\n",
+    '.gurkencheckrc': '{"slow": "on", "no-dupe-feature-names": "on", "no-trailing-spaces": "on"}',
+    'one.feature': CLEAN,
+    'two.feature': `${CLEAN.trimEnd()} \n`,
+  });
+  const session = await start(root, {rulesdirs: [path.join(root, 'rules')]});
+  const uri = uriOf(root, 'two.feature');
+  // What an editor does with the files it has open when its server starts.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  session.client.notify('textDocument/didOpen', {textDocument: {uri, version: 1, text: `${CLEAN.trimEnd()} \n`}});
+
+  const diagnostics = await session.diagnostics(uri, (d) => rulesOf(d).includes('no-dupe-feature-names'));
+  assert.deepEqual(rulesOf(diagnostics), ['no-dupe-feature-names', 'no-trailing-spaces']);
+  // The one check of the file that ran meanwhile knew nothing of the other file yet.
+  assert.ok(session.sent.some((params) => params.uri === uri && params.diagnostics.length === 1));
+  assert.equal(await stop(session), 0);
+});
+
 test('a duplicate typed and then thrown away is gone from both files once the document is closed', async () => {
   const other = CLEAN.replace('Feature: Clean', 'Feature: Another');
   const root = project({

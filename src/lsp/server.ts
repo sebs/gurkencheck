@@ -404,6 +404,7 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
 
     const results = await lint(files.map(asGiven), settings.configuration, rules!, {language: settings.language, contents});
     const across = new Map<string, RuleError[]>();
+    const overtaken: string[] = [];
     for (const result of results) {
       const file = canonical(path.resolve(result.filePath));
       const fromAcross = result.errors.filter((error) => acrossFileRules.has(error.rule));
@@ -417,13 +418,24 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
       previous.delete(file);
       const document = documents.get(file);
       if (document !== undefined && document.version !== versions.get(file)) {
-        // Changed while the run went on: the check of that change shows it.
+        // Opened or changed while the run went on: the check of that one
+        // file shows it as it is now.
+        overtaken.push(file);
         continue;
       }
       // An open document is always answered, with the version the answer is of.
       publish(file, result.errors, document === undefined ? undefined : toLines(document.text), {onlyIfChanged: document === undefined});
     }
     acrossFiles = across;
+    // That check left the rules looking across files out, and showed what
+    // they found last time - which, when it ran before this run had ended,
+    // was not this. A file opened while the first run was going, as the
+    // files an editor has open when its server starts are, showed none of
+    // those findings until something was saved. It is checked once more,
+    // now that they are known.
+    for (const file of overtaken) {
+      scheduleFile(file, 0);
+    }
     for (const file of previous) {
       // Gone, or ignored now: nothing to show for it.
       if (!documents.has(file) || !isChecked(file)) publish(file, [], undefined, {onlyIfChanged: true});
