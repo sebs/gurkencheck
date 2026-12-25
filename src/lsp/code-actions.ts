@@ -26,6 +26,14 @@ export interface Shown {
  */
 const UNSWITCHABLE: ReadonlySet<string> = new Set([...PARSER_RULES, ...DIRECTIVE_CHECKS]);
 
+/**
+ * The rules whose finding is about the file and carries line 1 only for
+ * want of a line of its own. They say line 1 wherever a comment is put, so
+ * a directive for the next line, written above it, becomes line 1 itself
+ * and covers nothing: the finding stays, now on the directive.
+ */
+const ABOUT_THE_FILE: ReadonlySet<string> = new Set(['no-empty-file', 'no-files-without-scenarios']);
+
 function insert(line: number, newText: string): TextEdit {
   return {range: {start: {line, character: 0}, end: {line, character: 0}}, newText};
 }
@@ -118,7 +126,7 @@ export function codeActionsFor(
       continue;
     }
     const line = error.line - 1;
-    if (error.line > 0 && line < lines.length && inDocString[line] !== true) {
+    if (error.line > 0 && line < lines.length && inDocString[line] !== true && !ABOUT_THE_FILE.has(error.rule)) {
       // A directive already above the line - written by hand, or by this
       // fix for another rule - takes the rule in. A second one put between
       // it and the line would switch the first off: it covers the line

@@ -351,6 +351,37 @@ test('switching a second rule off for a line adds it to the directive already ab
   assert.equal(await stop(session), 0);
 });
 
+test('no offer to switch off for one line what is about the whole file', async () => {
+  // Both rules report line 1 wherever a comment is put, so a directive
+  // above it would be line 1 itself and cover nothing.
+  const root = project({'.gurkencheckrc': '{"no-files-without-scenarios": "on", "no-empty-file": "on"}'});
+  const session = await start(root);
+  for (const [name, text, rule] of [
+    ['started.feature', 'Feature: only a title so far\n', 'no-files-without-scenarios'],
+    ['empty.feature', '', 'no-empty-file'],
+  ] as const) {
+    const uri = uriOf(root, name);
+    session.client.notify('textDocument/didOpen', {textDocument: {uri, version: 1, text}});
+    const diagnostics = await session.diagnostics(uri, (d) => d.length === 1);
+    assert.equal(diagnostics[0]!.code, rule);
+    const actions = (await session.client.request('textDocument/codeAction', {
+      textDocument: {uri},
+      range: diagnostics[0]!.range,
+      context: {diagnostics},
+    })) as CodeAction[];
+    assert.deepEqual(
+      actions.map((action) => action.title),
+      [`Disable ${rule} for this file`],
+    );
+
+    // And the one offered does what it says.
+    const fixed = actions[0]!.edit.changes[uri]![0]!.newText + text;
+    session.client.notify('textDocument/didChange', {textDocument: {uri, version: 2}, contentChanges: [{text: fixed}]});
+    await session.diagnostics(uri, (d) => d.length === 0);
+  }
+  assert.equal(await stop(session), 0);
+});
+
 test('no offer to switch off what the parser refuses', async () => {
   const text = 'Feature: A\n\n  Background:\n    Given x\n\n  Background:\n    Given y\n';
   const root = project({'.gurkencheckrc': '{}', 'a.feature': text});
