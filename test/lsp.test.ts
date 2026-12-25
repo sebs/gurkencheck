@@ -255,6 +255,29 @@ test('a duplicate across files stays shown while one of them is edited, and goes
   assert.equal(await stop(session), 0);
 });
 
+test('a finding that names another file names it as the command line does', async () => {
+  const root = project({
+    '.gurkencheckrc': '{"no-dupe-feature-names": "on"}',
+    'features/one.feature': CLEAN,
+    'features/sub/two.feature': CLEAN,
+  });
+  const session = await start(root);
+  const two = uriOf(root, 'features/sub/two.feature');
+  const [closed] = await session.diagnostics(two, (d) => d.length === 1);
+  assert.equal(closed!.message, `Feature name is also used in: ${path.join('features', 'one.feature')}`);
+
+  // The same from the check of one open file, and of a new one not saved yet.
+  session.client.notify('textDocument/didOpen', {textDocument: {uri: two, version: 1, text: CLEAN}});
+  const three = uriOf(root, 'three.feature');
+  session.client.notify('textDocument/didOpen', {textDocument: {uri: three, version: 1, text: ''}});
+  session.client.notify('textDocument/didChange', {textDocument: {uri: three, version: 2}, contentChanges: [{text: CLEAN}]});
+  const [unsaved] = await session.diagnostics(three, (d) => d.length === 1);
+  assert.equal(unsaved!.message, `Feature name is also used in: ${path.join('features', 'one.feature')}, ${path.join('features', 'sub', 'two.feature')}`);
+  const [one] = await session.diagnostics(uriOf(root, 'features/one.feature'), (d) => d[0]?.message.includes('three.feature') === true);
+  assert.equal(one!.message, `Feature name is also used in: ${path.join('features', 'sub', 'two.feature')}, three.feature`);
+  assert.equal(await stop(session), 0);
+});
+
 test('a duplicate typed and then thrown away is gone from both files once the document is closed', async () => {
   const other = CLEAN.replace('Feature: Clean', 'Feature: Another');
   const root = project({

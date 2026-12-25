@@ -165,6 +165,15 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
   const documents = new Map<string, OpenDocument>();
   /** The feature files the last search of the workspace found. */
   let workspaceFiles = new Set<string>();
+  /** Each of them as the search named it: relative to the folder. */
+  let asFound = new Map<string, string>();
+  /**
+   * A file as the command line would be given it. The rules see that name,
+   * and one of them puts it in its message: handed the full path, "Feature
+   * name is also used in" went on to name a file by where it is on the
+   * machine, where the command line says `features/login.feature`.
+   */
+  const asGiven = (file: string): string => asFound.get(file) ?? (isInside(root, file) ? path.relative(root, file) : file);
   /** What the rules looking across files found in each file, last time. */
   let acrossFiles = new Map<string, RuleError[]>();
   /** What each file was last shown, for the quick fixes to find. */
@@ -384,7 +393,8 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
     for (const {directory, reason} of found.unreadable) {
       log(`Could not read the directory "${directory}": ${reason}.`);
     }
-    workspaceFiles = new Set(found.files.map((file) => canonical(path.resolve(file))));
+    asFound = new Map(found.files.map((file) => [canonical(path.resolve(file)), file]));
+    workspaceFiles = new Set(asFound.keys());
     const files = [...workspaceFiles];
     for (const file of documents.keys()) {
       if (!workspaceFiles.has(file) && isChecked(file)) files.push(file);
@@ -392,7 +402,7 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
     const contents = new Map([...documents].map(([file, document]) => [file, document.text]));
     const versions = new Map([...documents].map(([file, document]) => [file, document.version]));
 
-    const results = await lint(files, settings.configuration, rules!, {language: settings.language, contents});
+    const results = await lint(files.map(asGiven), settings.configuration, rules!, {language: settings.language, contents});
     const across = new Map<string, RuleError[]>();
     for (const result of results) {
       const file = canonical(path.resolve(result.filePath));
@@ -517,7 +527,7 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
     // and what they found last time is shown in their place.
     const configuration: Configuration = {...settings.configuration};
     for (const name of acrossFileRules) configuration[name] = 'off';
-    const results = await lint([file], configuration, rules, {
+    const results = await lint([asGiven(file)], configuration, rules, {
       language: settings.language,
       ...(document === undefined ? {} : {contents: new Map([[file, document.text]])}),
     });
