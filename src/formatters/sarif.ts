@@ -81,7 +81,9 @@ function toResult(result: FileResult, error: RuleError, cwd: string): unknown {
   // rather than a line 0 that does not exist.
   if (error.line > 0) {
     const region: Record<string, number> = {startLine: error.line};
-    if (error.column !== undefined) {
+    // From 1 as well: a custom rule's column 0 is left out rather than
+    // written as a column the schema refuses.
+    if (error.column !== undefined && error.column > 0) {
       region['startColumn'] = error.column;
     }
     physicalLocation['region'] = region;

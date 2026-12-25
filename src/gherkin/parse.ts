@@ -199,33 +199,52 @@ function withoutTagsAbove(lines: readonly string[], line: number): string[] | un
   return blanked ? result : undefined;
 }
 
+/**
+ * Where a complaint is, as a finding says it: a line that is in the file,
+ * and a column counted from 1 or none at all.
+ *
+ * The parser places the end of the file at column 0 of the line after the
+ * last one - `(6:0)` for an unclosed doc string in a file of five lines. A
+ * finding there named a line nobody can open and a column that SARIF, which
+ * counts from 1, has no place for. It goes on the last line with something
+ * on it instead, with no column, as a finding about a whole line does.
+ */
+function placeOf(complaint: ParserComplaint, lines: readonly string[]): Pick<RuleError, 'line' | 'column'> {
+  if (complaint.column >= 1) {
+    return {line: complaint.line, column: complaint.column};
+  }
+  let line = Math.min(complaint.line, lines.length);
+  while (line > 1 && (lines[line - 1] ?? '').trim() === '') {
+    line--;
+  }
+  return {line: Math.max(line, 0)};
+}
+
 function classify(
   complaint: ParserComplaint,
   dialect: Dialect,
   lines: readonly string[],
 ): RuleError {
+  const place = placeOf(complaint, lines);
   if (complaint.got !== undefined) {
     if (startsWithKeyword(complaint.got, dialect.background)) {
       return hasEarlierBackground(lines, complaint.line, dialect)
         ? {
             message: 'Multiple "Background" definitions in the same file are disallowed',
             rule: 'up-to-one-background-per-file',
-            line: complaint.line,
-            column: complaint.column,
+            ...place,
           }
         : {
             message: 'A "Background" must come before the Scenarios it applies to',
             rule: 'background-before-scenarios',
-            line: complaint.line,
-            column: complaint.column,
+            ...place,
           };
     }
     if (startsWithKeyword(complaint.got, dialect.feature)) {
       return {
         message: 'Multiple "Feature" definitions in the same file are disallowed',
         rule: 'one-feature-per-file',
-        line: complaint.line,
-        column: complaint.column,
+        ...place,
       };
     }
     if (complaint.expected.includes('#StepLine') && complaint.expected.includes('#DocStringSeparator')) {
@@ -235,16 +254,14 @@ function classify(
       return {
         message: `Steps should begin with ${list}. Multiline steps are disallowed`,
         rule: 'no-multiline-steps',
-        line: complaint.line,
-        column: complaint.column,
+        ...place,
       };
     }
   }
   return {
     message: complaint.raw,
     rule: 'unexpected-error',
-    line: complaint.line,
-    column: complaint.column,
+    ...place,
   };
 }
 
@@ -312,8 +329,7 @@ export function parseFeature(
         errors.push({
           message: 'Tags on Backgrounds are disallowed',
           rule: 'no-tags-on-backgrounds',
-          line: first.line,
-          column: first.column,
+          ...placeOf(first, workingLines),
         });
         workingLines = recovered;
         continue;

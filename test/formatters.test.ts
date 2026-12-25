@@ -524,6 +524,13 @@ test('sarif carries the position as a region, and the severity as a level', () =
   assert.deepEqual(withColumn?.locations[0]?.physicalLocation.region, {startLine: 3, startColumn: 5});
 });
 
+test('sarif never writes a column below 1, which its schema refuses', () => {
+  const log = toSarif([{filePath: '/q.feature', errors: [{line: 6, column: 0, message: 'm', rule: 'r'}]}], '/') as {
+    runs: {results: {locations: {physicalLocation: {region?: object}}[]}[]}[];
+  };
+  assert.deepEqual(log.runs[0]!.results[0]?.locations[0]?.physicalLocation.region, {startLine: 6});
+});
+
 test('sarif leaves out the region for a finding about a whole file', () => {
   const log = toSarif([{filePath: '/a.feature', errors: [{line: 0, message: 'x', rule: 'file-name'}]}], '/') as {
     runs: {results: {locations: {physicalLocation: {region?: object}}[]}[]}[];

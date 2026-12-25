@@ -270,3 +270,27 @@ test('any language Gherkin does not know is refused in one plain message', () =>
     {message: 'Language not supported: xx', rule: 'unexpected-error', line: 1, column: 1},
   ]);
 });
+
+test('a file that ends too early is reported on its last line, with no column', () => {
+  // The parser says (6:0) and (3:0): the line after the last, column 0.
+  const unclosed = parseFeature('x.feature', 'Feature: f\n  Scenario: s\n    Given d\n      """\n      never closed');
+  assert.deepEqual(
+    unclosed.errors.map(({rule, line, column}) => ({rule, line, column})),
+    [{rule: 'unexpected-error', line: 5, column: undefined}],
+  );
+  assert.ok(!('column' in unclosed.errors[0]!));
+
+  const dangling = parseFeature('x.feature', 'Feature: f\n  @tag\n\n\n');
+  assert.deepEqual(
+    dangling.errors.map(({line, column}) => ({line, column})),
+    [{line: 2, column: undefined}],
+  );
+});
+
+test('a parse error in the middle of a file keeps its line and column', () => {
+  const {errors} = parseFeature('x.feature', 'Feature: f\n  Scenario: s\n    Given d\n  nonsense here\n');
+  assert.deepEqual(
+    errors.map(({line, column}) => ({line, column})),
+    [{line: 4, column: 3}],
+  );
+});
