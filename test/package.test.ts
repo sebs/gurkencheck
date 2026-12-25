@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {createRequire} from 'node:module';
 import {test} from 'node:test';
 
 const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
@@ -43,4 +44,16 @@ test('the extension is started in a window with no feature file yet', () => {
   // onLanguage events need another extension to bring the language: neither
   // sees the first feature file of a project being created.
   assert.ok(manifest.activationEvents.includes('onStartupFinished'));
+});
+
+test('main, loaded by something that is not VS Code, is the library', async () => {
+  // What a resolver that does not read `exports` hands over: the file `main`
+  // names, which is the extension's entry point. There is no `vscode` to
+  // require here, as there is none in any such tool.
+  const require = createRequire(import.meta.url);
+  const viaMain = require(`../src/vscode/${manifest.main.split('/').at(-1)!.replace(/\.cjs$/u, '.cts')}`) as Record<string, unknown>;
+  const library = (await import('../src/index.ts')) as Record<string, unknown>;
+  assert.deepEqual(Object.keys(viaMain).sort(), Object.keys(library).sort());
+  assert.equal(viaMain['lint'], library['lint']);
+  assert.equal(viaMain['activate'], undefined);
 });

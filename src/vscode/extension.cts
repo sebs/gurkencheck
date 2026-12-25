@@ -9,13 +9,35 @@
 import type * as vscode from 'vscode';
 import type {Client} from './client.ts';
 
-const api = require('vscode') as typeof vscode;
+const path = require('node:path') as typeof import('node:path');
+
+/**
+ * The editor's API, or `undefined` outside VS Code.
+ *
+ * `main` has to name this file, as VS Code reads nothing else, and what
+ * imports the package reads `exports`, which names the library. A tool that
+ * resolves a package the way Node did before there were `exports` - the
+ * `resolve` package, an older bundler or test runner - is sent here, and
+ * got "Cannot find module 'vscode'" where 0.3.0 gave it the library.
+ */
+function editor(): typeof vscode | undefined {
+  try {
+    return require('vscode') as typeof vscode;
+  } catch (thrown) {
+    if ((thrown as {code?: unknown}).code !== 'MODULE_NOT_FOUND') {
+      throw thrown;
+    }
+    return undefined;
+  }
+}
+
+const api = editor();
 
 let client: Client | undefined;
 
 async function activate(context: vscode.ExtensionContext): Promise<void> {
   const {activate: start} = await import('./client.ts');
-  client = start(api, context);
+  client = start(api!, context);
 }
 
 async function deactivate(): Promise<void> {
@@ -23,4 +45,9 @@ async function deactivate(): Promise<void> {
   client = undefined;
 }
 
-module.exports = {activate, deactivate};
+// Outside VS Code this is the library, as `exports` has it: `index` beside
+// this file's folder, with the extension this file was built to.
+module.exports =
+  api === undefined
+    ? require(path.join(__dirname, '..', `index${path.extname(__filename) === '.cts' ? '.ts' : '.js'}`))
+    : {activate, deactivate};
