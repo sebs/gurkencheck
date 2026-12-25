@@ -373,3 +373,24 @@ test('the findings of one line come from left to right, one about the whole line
     fs.rmSync(directory, {recursive: true, force: true});
   }
 });
+
+test('a directive one word short of one is offered that one, not the one nearest in letters', async () => {
+  const {directiveMeant} = await import('../src/suppressions.ts');
+  for (const [written, meant] of [
+    // eslint's spelling, and half of ours: both mean one line, not the file.
+    ['gurkencheck-disable-line', 'gurkencheck-disable-next-line'],
+    ['gurkencheck-disable-next', 'gurkencheck-disable-next-line'],
+    ['gurkencheck-disable-lines', 'gurkencheck-disable-next-line'],
+    ['gurkencheck-next-line', 'gurkencheck-disable-next-line'],
+    ['gurkencheck-file', 'gurkencheck-disable-file'],
+    ['GURKENCHECK-DISABLE-LINE', 'gurkencheck-disable-next-line'],
+    // A slip of the keys is still read by its letters.
+    ['gurkencheck-disable-nextline', 'gurkencheck-disable-next-line'],
+    ['gurkencheck-disable-fiel', 'gurkencheck-disable-file'],
+    ['gurkencheck-enabel', 'gurkencheck-enable'],
+    ['gurkencheck-disabel', 'gurkencheck-disable'],
+    ['gurkencheck-something-else-entirely', undefined],
+  ] as const) {
+    assert.equal(directiveMeant(written), meant, written);
+  }
+});

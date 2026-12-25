@@ -4,7 +4,7 @@
 import path from 'node:path';
 import {PARSER_RULES, readAndParseFiles} from './gherkin/parse.ts';
 import {beginRun, finishRun, isRuleEnabled, runEnabledRules} from './rules.ts';
-import {DIRECTIVES, UNKNOWN_DIRECTIVE, UNKNOWN_RULE_IN_DIRECTIVE, readSuppressions} from './suppressions.ts';
+import {UNKNOWN_DIRECTIVE, UNKNOWN_RULE_IN_DIRECTIVE, directiveMeant, readSuppressions} from './suppressions.ts';
 import {closest} from './util/suggest.ts';
 import type {Suppressions} from './suppressions.ts';
 import type {Configuration, FileResult, RuleError, RuleRegistry} from './types.ts';
@@ -132,8 +132,7 @@ function withSeverity(findings: RuleError[], configuration: Configuration): Rule
 /** A warning for each comment that looks like a directive and is not one. */
 function misspeltDirectives(suppressions: Suppressions): RuleError[] {
   return suppressions.misspelt.map(({directive, line}) => {
-    // Directive names are long, so a misspelling may be a few letters more.
-    const meant = closest(directive, DIRECTIVES, 6);
+    const meant = directiveMeant(directive);
     return {
       message:
         meant === undefined

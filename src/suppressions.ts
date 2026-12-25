@@ -24,6 +24,8 @@
  * breaks one of them cannot be read at all, so hiding the message would leave
  * nothing but silence.
  */
+import {boundedEditDistance} from './stats/similar.ts';
+import {closest} from './util/suggest.ts';
 import type {Feature} from '@cucumber/messages';
 import type {RuleError} from './types.ts';
 import {markDocStrings} from './util/lines.ts';
@@ -57,6 +59,41 @@ export const DIRECTIVES = [
   'gurkencheck-disable',
   'gurkencheck-enable',
 ] as const;
+
+/**
+ * The directive a comment that is not one most likely meant, or `undefined`
+ * when it is nothing like any.
+ *
+ * By its words before its letters. `gurkencheck-disable-line`, which is how
+ * eslint spells it, and `gurkencheck-disable-next` are each one word short
+ * of `gurkencheck-disable-next-line` - and letter for letter are nearer to
+ * `gurkencheck-disable-file`, which was the one offered: taken as given, a
+ * rule was switched off for the whole file where one line was meant.
+ */
+export function directiveMeant(directive: string): string | undefined {
+  // Itself, in another case: directives are written in small letters.
+  const itself = DIRECTIVES.find((candidate) => candidate === directive.toLowerCase());
+  if (itself !== undefined) {
+    return itself;
+  }
+  const words = directive.toLowerCase().split('-').filter((word) => word !== '');
+  const isWord = (written: string, word: string): boolean => boundedEditDistance(written, word, 1) <= 1;
+  // The directive's words in their order, with one or more left out.
+  const short = DIRECTIVES.filter((candidate) => {
+    const all = candidate.split('-');
+    let next = 0;
+    for (const word of all) {
+      if (next < words.length && isWord(words[next]!, word)) next++;
+    }
+    return next === words.length && words.length < all.length;
+  });
+  if (short.length > 0) {
+    // The one with the fewest words left out.
+    return [...short].sort((a, b) => a.split('-').length - b.split('-').length)[0];
+  }
+  // Directive names are long, so a misspelling may be a few letters more.
+  return closest(directive, DIRECTIVES, 6);
+}
 
 /** A comment that starts like a directive, in any case. */
 const LOOKS_LIKE_DIRECTIVE = /^\s*#\s*(gurkencheck-[\w-]*)/iu;
