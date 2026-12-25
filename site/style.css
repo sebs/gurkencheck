@@ -1,6 +1,10 @@
 /* gurkencheck documentation site */
 
 :root {
+  /* Tells the browser both themes are drawn here, so its own parts follow:
+     scrollbars, and the focus ring of a form control. */
+  color-scheme: light dark;
+
   --bg: #ffffff;
   --bg-soft: #f6f7f9;
   --bg-code: #f2f4f7;
@@ -13,8 +17,25 @@
   --good-soft: #eef7f0;
   --bad: #b3261e;
   --bad-soft: #fdeeed;
+
+  /* The parts of a feature file. */
+  --keyword: var(--accent);
+  --tag: #7a3b9c;
+  --string: #1c5a94;
+  --variable: #8a4a00;
+
   --radius: 8px;
-  --measure: 46rem;
+
+  /* One width for everything in a page: prose, code and tables alike. */
+  --measure: 40rem;
+  --rail: 17rem;
+  --gutter: 2.5rem;
+  --edge: 1.5rem;
+  --page: calc(var(--measure) + 2 * var(--edge));
+
+  /* How tall the header is: two lines on a narrow screen, the name and then
+     the links, and one line where there is room for both side by side. */
+  --header: 6.2rem;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -31,7 +52,19 @@
     --good-soft: #17241d;
     --bad: #f2837c;
     --bad-soft: #2a1a19;
+    --tag: #cfa4ec;
+    --string: #8dbcf0;
+    --variable: #e3b170;
   }
+}
+
+@media (min-width: 45rem) {
+  :root { --header: 3.6rem; }
+}
+
+/* Wide enough for the list down the side to sit beside the page. */
+@media (min-width: 56rem) {
+  :root { --page: calc(var(--rail) + var(--gutter) + var(--measure) + 2 * var(--edge)); }
 }
 
 * { box-sizing: border-box; }
@@ -40,12 +73,20 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font: 100%/1.65 system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  /* A long name with nowhere to break is broken, rather than widening the page. */
+  overflow-wrap: break-word;
   -webkit-text-size-adjust: 100%;
 }
 
 a { color: var(--accent); }
 a:hover { text-decoration: none; }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
 
 .skip {
   position: absolute;
@@ -54,43 +95,65 @@ a:hover { text-decoration: none; }
 .skip:focus {
   left: 1rem;
   top: 1rem;
+  z-index: 20;
   background: var(--bg);
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
 
+/* ---------------------------------------------------------------- header */
+
+/* The header stays where it is while the page moves under it, so the way to
+   the rest of the site is there however far down a page somebody is, or
+   lands. */
 header.site {
+  position: sticky;
+  top: 0;
+  z-index: 10;
   border-bottom: 1px solid var(--border);
   background: var(--bg-soft);
 }
 
+/* A section linked to stops below the header rather than behind it. */
+html { scroll-padding-top: var(--header); }
+
+/* Kept short on a narrow screen, where it is two lines that never leave. */
 header.site .inner {
-  max-width: 68rem;
+  max-width: var(--page);
   margin: 0 auto;
-  padding: 1rem 1.5rem;
+  padding: 0.45rem var(--edge);
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 1.5rem;
-  align-items: baseline;
+  gap: 0.1rem 1.25rem;
+  align-items: center;
+}
+
+@media (min-width: 45rem) {
+  header.site .inner { padding: 0.85rem var(--edge); }
 }
 
 header.site .name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
   font-weight: 700;
   font-size: 1.1rem;
   text-decoration: none;
   color: var(--text);
 }
 
-header.site .tagline {
-  color: var(--text-soft);
-  font-size: 0.9rem;
-}
+header.site .logo { display: block; flex: none; }
+
+/* The lede of every page says as much, so it is here only where there is
+   room for it beside everything else. */
+header.site .tagline { display: none; }
 
 header.site nav.project {
-  margin-left: auto;
+  width: 100%;
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.25rem 1.25rem;
   font-size: 0.9rem;
 }
@@ -104,11 +167,37 @@ header.site nav.project a {
 }
 
 header.site nav.project a:hover { color: var(--accent); text-decoration: underline; }
+
+/* The part of the site the reader is in. */
+header.site nav.project > a[aria-current] {
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.4em;
+}
+
 header.site nav.project .mark { display: block; }
 
+@media (min-width: 40rem) {
+  header.site nav.project { width: auto; margin-left: auto; }
+}
+
+@media (min-width: 68rem) {
+  header.site .tagline {
+    display: inline;
+    color: var(--text-soft);
+    font-size: 0.9rem;
+  }
+}
+
+/* Beside the name, which is what it is a version of. On a phone it goes to
+   the far end of that line, and the links take the line below. */
 details.versions {
   position: relative;
-  order: -1;
+  margin-left: auto;
+  font-size: 0.9rem;
 }
 
 details.versions summary {
@@ -124,6 +213,8 @@ details.versions summary::-webkit-details-marker { display: none; }
 details.versions summary::after { content: "\25be"; padding-left: 0.4rem; }
 details.versions[open] summary { color: var(--text); }
 
+/* The list hangs from whichever side of the picker has the page behind it,
+   so that it never runs off the edge of the screen. */
 details.versions ul {
   position: absolute;
   right: 0;
@@ -138,6 +229,11 @@ details.versions ul {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+}
+
+@media (min-width: 40rem) {
+  details.versions { margin-left: 0; }
+  details.versions ul { left: 0; right: auto; }
 }
 
 details.versions li a {
@@ -164,28 +260,24 @@ p.archived {
 
 p.archived a { color: inherit; }
 
+/* ---------------------------------------------------------------- layout */
+
+/* The page comes first in the markup and the list of rules after it, so on a
+   narrow screen the list follows what somebody came to read. */
 .layout {
-  max-width: 68rem;
+  max-width: var(--page);
   margin: 0 auto;
-  padding: 0 1.5rem;
-  display: grid;
-  grid-template-columns: 15rem minmax(0, 1fr);
-  gap: 2.5rem;
-  align-items: start;
+  padding: 0 var(--edge);
 }
 
-.layout.single { grid-template-columns: minmax(0, 1fr); }
-
-nav.rules {
-  position: sticky;
-  top: 1.5rem;
-  padding: 2rem 0;
-  max-height: calc(100vh - 3rem);
-  overflow-y: auto;
-  font-size: 0.9rem;
+main {
+  padding: 2rem 0 3rem;
+  min-width: 0;
 }
 
-nav.rules h2 {
+/* The lists down the side: every rule, or the sections of a long page. */
+nav.rules h2,
+nav.toc h2 {
   font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -193,34 +285,172 @@ nav.rules h2 {
   margin: 1.25rem 0 0.5rem;
 }
 
-nav.rules ul { list-style: none; margin: 0; padding: 0; }
-nav.rules li { margin: 0.15rem 0; }
-nav.rules a {
+nav.rules h2:first-child,
+nav.toc h2:first-child { margin-top: 0; }
+
+nav.rules ul,
+nav.toc ul { list-style: none; margin: 0; padding: 0; }
+
+nav.rules li,
+nav.toc li { break-inside: avoid; padding: 0.075rem 0; }
+
+nav.rules a,
+nav.toc a {
   display: block;
   padding: 0.15rem 0.5rem;
   border-radius: 5px;
   text-decoration: none;
   color: var(--text-soft);
-  overflow-wrap: anywhere;
 }
-nav.rules a:hover { background: var(--bg-soft); color: var(--text); }
+
+nav.rules a:hover,
+nav.toc a:hover { background: var(--bg-soft); color: var(--text); }
+
+nav.rules {
+  border-top: 1px solid var(--border);
+  padding: 1.5rem 0 0;
+  font-size: 0.9rem;
+}
+
+/* On the page that is the list of every rule, this would be it again. */
+nav.rules.repeats { display: none; }
+
+/* Rule names are set the way they are typed, here as everywhere else. */
+nav.rules a {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  padding-block: 0.25rem;
+}
+
 nav.rules a[aria-current="page"] {
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 600;
 }
 
-main {
-  padding: 2rem 0 4rem;
-  min-width: 0;
+nav.toc {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem 0.75rem;
+  margin: 0 0 2rem;
+  font-size: 0.9rem;
 }
 
-main > * { max-width: var(--measure); }
-main > .wide { max-width: none; }
+nav.toc h2 { padding: 0 0.5rem; }
 
-h1 { font-size: 1.9rem; line-height: 1.25; margin: 0 0 0.5rem; }
-h2 { font-size: 1.3rem; margin: 2.5rem 0 0.75rem; }
-h3 { font-size: 1.05rem; margin: 1.75rem 0 0.5rem; }
+/* Where the browser can tell which section is on screen, say so. */
+nav.toc ul { scroll-target-group: auto; }
+nav.toc a:target-current { color: var(--accent); font-weight: 600; }
+
+/* The way back to that list from further down a long page. */
+.to-contents {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 5;
+  display: inline-flex;
+  gap: 0.35rem;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.18);
+}
+
+/* It is no use at the top of the page, where the list itself is, so it
+   arrives with the scrolling. A browser that cannot do that shows it always. */
+@supports (animation-timeline: scroll()) {
+  .to-contents {
+    animation: arrive linear both;
+    animation-timeline: scroll(root);
+    animation-range: 0 40rem;
+  }
+}
+
+@keyframes arrive {
+  from, 70% { opacity: 0; visibility: hidden; }
+  to { opacity: 1; visibility: visible; }
+}
+
+@media (min-width: 40rem) {
+  nav.rules ul,
+  nav.toc ul { columns: 2; column-gap: 2rem; }
+}
+
+@media (min-width: 56rem) {
+  .layout,
+  main.with-contents {
+    display: grid;
+    grid-template-columns: var(--rail) minmax(0, 1fr);
+    column-gap: var(--gutter);
+    align-items: start;
+  }
+
+  .layout > main { grid-column: 2; grid-row: 1; }
+  .layout > main.with-contents { grid-column: 1 / -1; }
+  main.with-contents > * { grid-column: 2; }
+
+  nav.rules,
+  nav.rules.repeats,
+  main.with-contents > nav.toc {
+    display: block;
+    grid-column: 1;
+    position: sticky;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 0;
+    border-radius: 0;
+    margin: 0;
+  }
+
+  /* Both stop under the header, which stays put above them. */
+  nav.rules {
+    grid-row: 1;
+    top: var(--header);
+    max-height: calc(100vh - var(--header));
+    padding: 2rem 0;
+  }
+
+  main.with-contents > nav.toc {
+    grid-row: 1 / span 2;
+    top: calc(var(--header) + 2rem);
+    max-height: calc(100vh - var(--header) - 4rem);
+    padding: 0;
+  }
+
+  nav.rules ul,
+  nav.toc ul { columns: auto; }
+
+  nav.toc h2 { padding: 0; }
+
+  /* The list scrolls on its own, so the rule being read may be far down
+     it. Where the browser can, the list starts with that rule in view. Only
+     here, where the list is what scrolls: on a narrow screen it is the page. */
+  nav.rules a[aria-current="page"] { scroll-initial-target: nearest; }
+
+  .to-contents { display: none; }
+}
+
+/* ------------------------------------------------------------------ text */
+
+h1 {
+  font-size: clamp(1.55rem, 1.2rem + 1.6vw, 1.9rem);
+  line-height: 1.25;
+  margin: 0 0 0.5rem;
+}
+
+h2 { font-size: 1.3rem; line-height: 1.3; margin: 2.5rem 0 0.75rem; }
+h3 { font-size: 1.05rem; line-height: 1.4; margin: 1.75rem 0 0.5rem; }
+
+/* No heading with one word left over on its last line, and no paragraph
+   ending on one either. */
+h1, h2, h3 { text-wrap: balance; }
+p, li, td { text-wrap: pretty; }
 
 .lede {
   font-size: 1.1rem;
@@ -228,10 +458,16 @@ h3 { font-size: 1.05rem; margin: 1.75rem 0 0.5rem; }
   margin: 0 0 1.5rem;
 }
 
+/* The start of a long page and its sections are two boxes, with the list of
+   sections between them, so the space between the two is given once. */
+main.with-contents .lede { margin-bottom: 2rem; }
+main.with-contents .sections > :first-child { margin-top: 0; }
+
 code, pre, kbd {
   font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-  font-size: 0.875em;
 }
+
+code, kbd { font-size: 0.875em; }
 
 code {
   background: var(--bg-code);
@@ -239,16 +475,79 @@ code {
   border-radius: 4px;
 }
 
+/* A code block is the size it says, whatever it sits inside: the size is
+   set once here, and not again on the code within it. */
 pre {
+  font-size: 0.875rem;
+  line-height: 1.6;
   background: var(--bg-code);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 0.9rem 1rem;
   overflow-x: auto;
-  margin: 0;
+  margin: 0 0 1rem;
 }
 
+pre:focus-visible { outline-offset: -2px; border-radius: var(--radius); }
+
+pre code { font-size: inherit; }
 pre code, h1 code, h2 code { background: none; padding: 0; }
+
+/* ------------------------------------------------------- a feature file */
+
+/* Each line is a box as wide as the block, so the line a finding is on can
+   be marked from one edge to the other, however far the block scrolls. The
+   line breaks between them stay ordinary text, which is what keeps a copied
+   example the same as the file, blank lines included. */
+pre.feature { padding: 0.75rem 0; }
+
+pre.feature code {
+  display: inline-block;
+  min-width: 100%;
+  vertical-align: top;
+  counter-reset: line;
+}
+
+pre.feature .line {
+  display: inline-block;
+  width: 100%;
+  padding-right: 1rem;
+  vertical-align: top;
+}
+
+/* The numbers are drawn here, not written in the page, so copying an
+   example copies the file. The empty second value keeps a screen reader
+   from reading them out where a browser knows how. */
+pre.feature .line::before {
+  counter-increment: line;
+  content: counter(line);
+  content: counter(line) / "";
+  display: inline-block;
+  width: 2.75rem;
+  padding-right: 1rem;
+  text-align: right;
+  color: var(--text-soft);
+}
+
+pre.feature .line.flagged {
+  background: var(--bad-soft);
+  box-shadow: inset 3px 0 0 var(--bad);
+}
+
+pre.feature .line.flagged::before { color: var(--bad); font-weight: 700; }
+
+.feature .kw { color: var(--keyword); font-weight: 600; }
+.feature .tag { color: var(--tag); }
+.feature .str { color: var(--string); }
+.feature .var { color: var(--variable); }
+.feature .cm { color: var(--text-soft); font-style: italic; }
+.feature .pipe { color: var(--text-soft); }
+
+/* Spaces at the end of a line, which are otherwise not there to be seen. */
+.feature .ws {
+  background: var(--bad-soft);
+  box-shadow: inset 0 -2px 0 var(--bad);
+}
 
 .example {
   border: 1px solid var(--border);
@@ -271,23 +570,48 @@ pre code, h1 code, h2 code { background: none; padding: 0; }
 .example.good .label { background: var(--good-soft); color: var(--good); }
 .example.bad .label { background: var(--bad-soft); color: var(--bad); }
 
-.example pre { border: 0; border-radius: 0; background: var(--bg); }
-
-.example .outcome {
-  border-top: 1px solid var(--border);
-  background: var(--bad-soft);
-  color: var(--bad);
-  padding: 0.55rem 1rem;
-  font-size: 0.85rem;
+.example pre {
+  border: 0;
+  border-radius: 0;
+  background: var(--bg);
+  margin: 0;
 }
 
-.example .outcome code { background: transparent; padding: 0; }
+/* The finding, set out as the linter prints one. */
+.example .outcome {
+  margin: 0;
+  border-top: 1px solid var(--border);
+  background: var(--bad-soft);
+  padding: 0.6rem 1rem 0.7rem;
+}
+
+.example .outcome .says {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--bad);
+}
+
+.example .outcome code {
+  display: block;
+  background: none;
+  padding: 0;
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+}
+
+.example .outcome .at,
+.example .outcome .rule { color: var(--text-soft); }
+.example .outcome .severity { color: var(--bad); font-weight: 600; }
+
+/* ---------------------------------------------------------------- tables */
 
 table {
   border-collapse: collapse;
   width: 100%;
   margin: 1rem 0 1.5rem;
-  font-size: 0.92rem;
+  font-size: 0.95rem;
 }
 
 th, td {
@@ -297,6 +621,10 @@ th, td {
   border-bottom: 1px solid var(--border);
 }
 
+/* The first and last columns line up with the text above and below. */
+th:first-child, td:first-child { padding-left: 0; }
+th:last-child, td:last-child { padding-right: 0; }
+
 th {
   font-size: 0.75rem;
   text-transform: uppercase;
@@ -305,6 +633,44 @@ th {
 }
 
 td:first-child { white-space: nowrap; }
+td code { font-size: 0.9em; }
+
+/* Too narrow for columns: each row becomes a block, the thing it is about
+   first and what is said about it underneath. The headings stay for a screen
+   reader, and the cells that need one carry a label of their own. */
+@media (max-width: 39.99rem) {
+  table, tbody, tr, td { display: block; }
+
+  thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  tr {
+    padding: 0.7rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  td {
+    padding: 0.1rem 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  td:first-child { white-space: normal; font-weight: 600; }
+
+  td[data-label]::before {
+    content: attr(data-label) ": ";
+    content: attr(data-label) ": " / "";
+    color: var(--text-soft);
+  }
+}
+
+/* ----------------------------------------------------------------- rules */
 
 .badge {
   display: inline-block;
@@ -330,6 +696,22 @@ td:first-child { white-space: nowrap; }
 .rule-list a:hover { text-decoration: underline; }
 .rule-list p { margin: 0.2rem 0 0; color: var(--text-soft); font-size: 0.94rem; }
 
+/* Names alone, on the home page. */
+.rule-names {
+  list-style: none;
+  margin: 0.5rem 0 1.25rem;
+  padding: 0;
+}
+
+.rule-names li { break-inside: avoid; padding: 0.1rem 0; }
+.rule-names a { text-decoration: none; }
+.rule-names a:hover { text-decoration: underline; }
+.rule-names code { background: none; padding: 0; font-size: 0.84rem; }
+
+@media (min-width: 40rem) {
+  .rule-names { columns: 2; column-gap: 2rem; }
+}
+
 nav.crumbs {
   margin: 0 0 1rem;
   font-size: 0.85rem;
@@ -353,33 +735,34 @@ nav.crumbs li + li::before {
 nav.crumbs a { color: var(--text-soft); }
 nav.crumbs span { color: var(--text-soft); }
 
-nav.toc {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-soft);
-  padding: 1rem 1.25rem;
-  margin: 0 0 2.5rem;
+/* The rule before this one and the rule after it. */
+nav.neighbours {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 3rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
 }
 
-nav.toc h2 {
+nav.neighbours a {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+  text-decoration: none;
+}
+
+nav.neighbours a[rel="next"] { margin-left: auto; text-align: right; }
+nav.neighbours a:hover code { text-decoration: underline; }
+nav.neighbours code { background: none; padding: 0; }
+
+nav.neighbours .dir {
   font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--text-soft);
-  margin: 0 0 0.5rem;
 }
-
-nav.toc ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  columns: 2;
-  column-gap: 2rem;
-}
-
-nav.toc li { break-inside: avoid; margin: 0.15rem 0; }
-nav.toc a { text-decoration: none; }
-nav.toc a:hover { text-decoration: underline; }
 
 .anchor {
   color: var(--text-soft);
@@ -390,6 +773,11 @@ nav.toc a:hover { text-decoration: underline; }
 }
 
 h2:hover .anchor, h3:hover .anchor, .anchor:focus { opacity: 1; }
+
+/* Nothing hovers on a touch screen, so the link is there to be seen. */
+@media (hover: none) {
+  .anchor { opacity: 0.6; }
+}
 
 /* A heading linked to from elsewhere should not sit right against the top. */
 [id] { scroll-margin-top: 1rem; }
@@ -403,12 +791,27 @@ footer {
   font-size: 0.9rem;
 }
 
-@media (max-width: 52rem) {
-  .layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  nav.rules { position: static; max-height: none; padding: 1.5rem 0 0; }
-  header.site nav.project { margin-left: 0; width: 100%; }
-}
+/* ----------------------------------------------------------------- touch */
 
-@media (max-width: 40rem) {
-  nav.toc ul { columns: 1; }
+/* A finger needs more to aim at than a pointer does. Links in running text
+   are left alone; the ones that stand in a list or a row get the room. */
+@media (pointer: coarse) {
+  nav.rules a,
+  nav.toc a { padding-block: 0.45rem; }
+
+  header.site nav.project > a { padding-block: 0.35rem; }
+  details.versions li a { padding-block: 0.6rem; }
+  details.versions summary { padding-block: 0.3rem; }
+
+  nav.crumbs a,
+  nav.crumbs span,
+  footer a,
+  .rule-names a,
+  .rule-list a {
+    display: inline-block;
+    padding-block: 0.55rem;
+  }
+
+  footer p { margin: 0; }
+  nav.neighbours a { padding-block: 0.4rem; }
 }

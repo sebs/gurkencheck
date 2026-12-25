@@ -228,6 +228,116 @@ test('every page links to the source on GitHub', () => {
   }
 });
 
+test('a rule comes before the list of every other rule', () => {
+  // The list is put beside the page by the stylesheet. Written first, it
+  // stood between a phone and the rule its reader had searched for.
+  for (const rule of RULE_DOCS) {
+    const html = pages.get(`rules/${rule.name}.html`) ?? '';
+    const page = html.indexOf('<main');
+    const list = html.indexOf('<nav class="rules');
+    assert.ok(page !== -1 && list !== -1, `${rule.name} is missing a part`);
+    assert.ok(page < list, `${rule.name} puts the list of rules before the rule`);
+  }
+});
+
+test('the header says which part of the site a page is in', () => {
+  const marked = (file: string): string[] => {
+    const html = pages.get(file) ?? '';
+    const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
+    return [...header.matchAll(/<a href="[^"]*\/([^"/]+)" aria-current="(\w+)">/g)].map(
+      ([, target, state]) => `${target} ${state}`,
+    );
+  };
+
+  assert.deepEqual(marked('index.html'), []);
+  assert.deepEqual(marked('404.html'), []);
+  assert.deepEqual(marked('stats.html'), ['stats.html page']);
+  assert.deepEqual(marked('migrating.html'), ['migrating.html page']);
+  assert.deepEqual(marked('rules/index.html'), ['index.html page']);
+  // A rule is under Rules rather than being that page.
+  assert.deepEqual(marked('rules/indentation.html'), ['index.html true']);
+});
+
+test('a failing example marks the line its finding is on', () => {
+  for (const rule of RULE_DOCS) {
+    const html = pages.get(`rules/${rule.name}.html`) ?? '';
+    const flagged = html.match(/class="line flagged"/g)?.length ?? 0;
+    const lines = rule.bad.split('\n').length;
+
+    if (rule.at === undefined || rule.at.line === 0) {
+      // A sketch, or a finding about the whole file: no one line to mark.
+      assert.equal(flagged, 0, `${rule.name} marks a line with no finding on it`);
+    } else {
+      assert.ok(rule.at.line <= lines, `${rule.name} is reported on a line its example does not have`);
+      assert.equal(flagged, 1, `${rule.name} does not mark the line its finding is on`);
+    }
+
+    // The finding is set out as the linter prints one, the rule last.
+    assert.ok(
+      html.includes(`<span class="rule">${rule.name}</span></code></p>`),
+      `${rule.name} does not show what is reported`,
+    );
+  }
+});
+
+test('every code block can be scrolled from the keyboard', () => {
+  for (const [file, html] of pages) {
+    for (const [tag] of html.matchAll(/<pre[^>]*>/g)) {
+      assert.ok(tag.includes('tabindex="0"'), `${file} has a code block a keyboard cannot scroll`);
+    }
+  }
+});
+
+test('a table says what its parts are', () => {
+  // A phone restacks the rows as blocks, and a browser stops treating as a
+  // table one that is no longer laid out as one - unless it is told.
+  for (const [file, html] of pages) {
+    for (const [tag] of html.matchAll(/<(?:table|thead|tbody|tr|th|td)(?=[\s>])[^>]*>/g)) {
+      assert.ok(tag.includes('role="'), `${file} has a ${tag} that does not say what it is`);
+    }
+  }
+});
+
+test('every rule leads to the rules either side of it', () => {
+  const linked = (rule: string): {prev?: string; next?: string} => {
+    const html = pages.get(`rules/${rule}.html`) ?? '';
+    return Object.fromEntries(
+      [...html.matchAll(/<a rel="(prev|next)" href="\.\.\/rules\/([^"]+)\.html">/g)].map(([, rel, name]) => [rel, name]),
+    );
+  };
+
+  // Followed from the first rule, the links reach every rule exactly once.
+  const first = RULE_DOCS.map((rule) => rule.name).filter((name) => linked(name).prev === undefined);
+  assert.equal(first.length, 1, 'more than one rule has nothing before it');
+
+  const visited: string[] = [];
+  for (let name = first[0]; name !== undefined && !visited.includes(name); name = linked(name).next) {
+    visited.push(name);
+  }
+  assert.deepEqual([...visited].sort(), RULE_DOCS.map((rule) => rule.name).sort());
+
+  // And each link is answered by the one coming back.
+  for (const name of visited) {
+    const next = linked(name).next;
+    if (next !== undefined) assert.equal(linked(next).prev, name, `${next} does not lead back to ${name}`);
+  }
+});
+
+test('a long page offers the list of its sections, and the way back to it', () => {
+  for (const file of ['index.html', 'stats.html', 'migrating.html']) {
+    const html = pages.get(file) ?? '';
+    const list = /<nav class="toc"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
+    const sections = [...html.matchAll(/<h2 id="([^"]+)">/g)].map(([, id]) => id);
+
+    assert.ok(sections.length > 3, `${file} is not a long page`);
+    for (const id of sections) {
+      if (id === 'on-this-page') continue;
+      assert.ok(list.includes(`href="#${id}"`), `${file} leaves ${id} out of its list of sections`);
+    }
+    assert.ok(html.includes('<a class="to-contents" href="#on-this-page">'), `${file} has no way back to the list`);
+  }
+});
+
 /**
  * The site is published once per release, so the same rule exists at a dozen
  * addresses. What keeps that from reading as a dozen competing pages is that

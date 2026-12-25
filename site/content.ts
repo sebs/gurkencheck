@@ -31,6 +31,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: '@smoke @issue-42\nFeature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user\n    When I log in\n    Then I see my dashboard',
     bad: '@smoek\nFeature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user\n    When I log in\n    Then I see my dashboard',
     message: 'Not allowed tag @smoek on Feature',
+    at: {line: 1, column: 1},
   },
   {
     name: 'background-setup-only',
@@ -44,6 +45,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Background:\n    Given I am a known user\n    And the network is up\n\n  Scenario: Logging in\n    When I log in\n    Then I see my dashboard\n\n  Scenario: Logging out\n    When I log out\n    Then I see the front page',
     bad: 'Feature: Logging in\n\n  Background:\n    Given I am a known user\n    When I log in\n\n  Scenario: A dashboard is shown\n    Then I see my dashboard\n\n  Scenario: Logging out is offered\n    Then I can log out',
     message: 'Step "When I log in" is not a setup step, and a Background only sets things up',
+    at: {line: 5, column: 5},
   },
   {
     name: 'file-name',
@@ -63,6 +65,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: '# File: logging-in.feature\nFeature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user',
     bad: '# File: LoggingIn.feature\nFeature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user',
     message: 'File names should be written in kebab-case e.g. "logging-in.feature"',
+    at: {line: 0},
   },
   {
     name: 'indentation',
@@ -97,6 +100,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user\n    When I log in\n    Then I see my dashboard',
     bad: 'Feature: Logging in\n\n      Scenario: A known user logs in\n  Given I am a known user\n    When I log in\n    Then I see my dashboard',
     message: 'Wrong indentation for "Scenario", expected indentation level of 2, but got 6',
+    at: {line: 3, column: 7},
   },
   {
     name: 'keywords-in-logical-order',
@@ -109,6 +113,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user\n    When I log in\n    Then I see my dashboard',
     bad: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user\n    Then I see my dashboard\n    When I log in',
     message: 'Step "When I log in" should not appear after step using keyword Then',
+    at: {line: 6, column: 5},
   },
   {
     name: 'max-scenarios-per-file',
@@ -134,6 +139,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user\n\n  Scenario: An unknown user is turned away\n    Given I am not a known user',
     bad: '# The same file, but with 11 scenarios in it.\nFeature: Everything about accounts\n\n  Scenario: Logging in\n    Given I am a known user\n\n  # ... nine more scenarios ...\n\n  Scenario: Deleting an account\n    Given I am a known user',
     message: 'Number of scenarios exceeds maximum: 11/10',
+    at: {line: 0},
   },
   {
     name: 'name-length',
@@ -151,7 +157,8 @@ export const RULE_DOCS: RuleDoc[] = [
     config: '{\n  "name-length": ["on", {\n    "Feature": 70,\n    "Scenario": 70,\n    "Step": 0\n  }]\n}',
     good: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user',
     bad: 'Feature: Logging in\n\n  Scenario: A known user who has already confirmed their email address and accepted the terms logs in\n    Given I am a known user',
-    message: 'Scenario name is too long. Length of 95 is longer than the maximum allowed: 70',
+    message: 'Scenario name is too long. Length of 89 is longer than the maximum allowed: 70',
+    at: {line: 3, column: 3},
   },
   {
     name: 'new-line-at-eof',
@@ -171,6 +178,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user\n↵ <- the file ends with a line break',
     bad: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user <- the file stops here, with no line break',
     message: 'New line at EOF(end of file) is required',
+    at: {line: 4},
   },
   {
     name: 'no-background-only-scenario',
@@ -184,6 +192,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Background:\n    Given I am a known user\n\n  Scenario: Logging in works\n    When I log in\n    Then I see my dashboard\n\n  Scenario: Logging out works\n    When I log out\n    Then I see the front page',
     bad: 'Feature: Logging in\n\n  Background:\n    Given I am a known user\n\n  Scenario: Logging in works\n    When I log in\n    Then I see my dashboard',
     message: 'Backgrounds are not allowed when there is just one scenario.',
+    at: {line: 3, column: 3},
   },
   {
     name: 'no-dupe-feature-names',
@@ -208,6 +217,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'features/accounts/Login.feature\nfeatures/admin/AdminLogin.feature',
     bad: 'features/accounts/Login.feature\nfeatures/admin/Login.feature',
     message: 'File name is also used in: features/accounts/Login.feature',
+    at: {line: 0},
   },
   {
     name: 'no-dupe-scenario-names',
@@ -228,6 +238,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user\n\n  Scenario: An unknown user is turned away\n    Given I am not a known user',
     bad: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user\n\n  Scenario: A known user logs in\n    Given I am a known user on a phone',
     message: 'Scenario name is also used in: LoggingIn.feature:3',
+    at: {line: 6, column: 3},
   },
   {
     name: 'no-duplicate-tags',
@@ -238,6 +249,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: '@smoke @slow\nFeature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user',
     bad: '@smoke @slow @smoke\nFeature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user',
     message: 'Duplicate tags are not allowed: @smoke',
+    at: {line: 1, column: 14},
   },
   {
     name: 'no-empty-background',
@@ -247,6 +259,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Background:\n    Given I am a known user\n\n  Scenario: Logging in works\n    When I log in\n\n  Scenario: Logging out works\n    When I log out',
     bad: 'Feature: Logging in\n\n  Background:\n\n  Scenario: Logging in works\n    When I log in\n\n  Scenario: Logging out works\n    When I log out',
     message: 'Empty backgrounds are not allowed.',
+    at: {line: 3, column: 3},
   },
   {
     name: 'no-empty-file',
@@ -258,6 +271,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user',
     bad: '# An empty file, or one holding only spaces and blank lines.',
     message: 'Empty feature files are disallowed',
+    at: {line: 1},
   },
   {
     name: 'no-examples-in-scenarios',
@@ -273,6 +287,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Scenario Outline: Logging in as <role>\n    Given I am a <role>\n    When I log in\n\n    Examples:\n      | role  |\n      | admin |\n      | guest |',
     bad: 'Feature: Logging in\n\n  Scenario: Logging in as <role>\n    Given I am a <role>\n    When I log in\n\n    Examples:\n      | role  |\n      | admin |\n      | guest |',
     message: 'Cannot use "Examples" in a "Scenario", use a "Scenario Outline" instead',
+    at: {line: 3, column: 3},
   },
   {
     name: 'no-files-without-scenarios',
@@ -284,6 +299,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user',
     bad: 'Feature: Logging in\n\n  A description of what we plan to test one day.',
     message: 'Feature file does not have any Scenarios',
+    at: {line: 1},
   },
   {
     name: 'no-homogenous-tags',
@@ -299,6 +315,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: '@smoke\nFeature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user\n\n  Scenario: An unknown user is turned away\n    Given I am not a known user',
     bad: 'Feature: Logging in\n\n  @smoke\n  Scenario: A known user logs in\n    Given I am a known user\n\n  @smoke\n  Scenario: An unknown user is turned away\n    Given I am not a known user',
     message: 'Every Scenario on this Feature has the tag @smoke, it should be defined on the Feature instead',
+    at: {line: 1, column: 1},
   },
   {
     name: 'no-multiple-empty-lines',
@@ -320,6 +337,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: '# With "max" left at 1:\nFeature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user',
     bad: '# With "max" left at 1:\nFeature: Logging in\n\n\n\n  Scenario: A known user logs in\n    Given I am a known user',
     message: 'Multiple empty lines are not allowed',
+    at: {line: 4},
   },
   {
     name: 'no-partially-commented-tag-lines',
@@ -331,6 +349,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: '# only run this in the nightly build\n@smoke @slow\nFeature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user',
     bad: '@smoke # @slow\nFeature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user',
     message: 'Partially commented tag lines not allowed',
+    at: {line: 1, column: 8},
   },
   {
     name: 'no-restricted-patterns',
@@ -351,6 +370,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user\n    When I log in\n    Then I see my dashboard',
     bad: 'Feature: Verify logging in\n\n  Scenario: A known user logs in\n    Given I am a known user\n    When I log in\n    Then prints the last response',
     message: 'Feature name: "Verify logging in" matches restricted pattern "/verify/i"',
+    at: {line: 1, column: 1},
   },
   {
     name: 'no-restricted-tags',
@@ -366,6 +386,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: '@smoke\nFeature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user',
     bad: '@wip\nFeature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user',
     message: 'Forbidden tag @wip on Feature',
+    at: {line: 1, column: 1},
   },
   {
     name: 'no-scenario-outlines-without-examples',
@@ -377,6 +398,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Scenario Outline: Logging in as <role>\n    Given I am a <role>\n\n    Examples:\n      | role  |\n      | admin |',
     bad: 'Feature: Logging in\n\n  Scenario Outline: Logging in as <role>\n    Given I am a <role>\n\n    Examples:\n      | role |',
     message: 'Scenario Outline does not have any Examples',
+    at: {line: 3, column: 3},
   },
   {
     name: 'no-scenarios-without-then',
@@ -398,6 +420,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user\n    When I log in\n    Then I see my dashboard',
     bad: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user\n    When I log in',
     message: 'Scenario "A known user logs in" does not have a Then step',
+    at: {line: 3, column: 3},
   },
   {
     name: 'no-scenarios-without-when',
@@ -419,6 +442,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user\n    When I log in\n    Then I see my dashboard',
     bad: 'Feature: Logging in\n\n  Scenario: A known user has a dashboard\n    Given I am a known user\n    Then I see my dashboard',
     message: 'Scenario "A known user has a dashboard" does not have a When step',
+    at: {line: 3, column: 3},
   },
   {
     name: 'no-superfluous-tags',
@@ -430,6 +454,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: '@smoke\nFeature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user\n\n  @slow\n  Scenario: An unknown user is turned away\n    Given I am not a known user',
     bad: '@smoke\nFeature: Logging in\n\n  @smoke\n  Scenario: A known user logs in\n    Given I am a known user',
     message: 'Tag duplication between Scenario and its corresponding Feature: @smoke',
+    at: {line: 4, column: 3},
   },
   {
     name: 'no-trailing-spaces',
@@ -442,6 +467,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user',
     bad: 'Feature: Logging in\n\n  Scenario: A known user logs in   \n    Given I am a known user ',
     message: 'Trailing spaces are not allowed',
+    at: {line: 3, column: 33},
   },
   {
     name: 'no-unnamed-features',
@@ -453,6 +479,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user',
     bad: 'Feature:\n\n  Scenario: A known user logs in\n    Given I am a known user',
     message: 'Missing Feature name',
+    at: {line: 1, column: 1},
   },
   {
     name: 'no-unnamed-scenarios',
@@ -464,6 +491,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user',
     bad: 'Feature: Logging in\n\n  Scenario:\n    Given I am a known user',
     message: 'Missing Scenario name',
+    at: {line: 3, column: 3},
   },
   {
     name: 'no-unused-variables',
@@ -476,6 +504,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Scenario Outline: Logging in as <role>\n    Given I am a <role>\n    Then I see <landing>\n\n    Examples:\n      | role  | landing   |\n      | admin | dashboard |',
     bad: 'Feature: Logging in\n\n  Scenario Outline: Logging in as <role>\n    Given I am a <role>\n\n    Examples:\n      | role  | landing   |\n      | admin | dashboard |',
     message: 'Examples table variable "landing" is not used in any step',
+    at: {line: 7, column: 17},
   },
   {
     name: 'no-undeclared-variables',
@@ -491,6 +520,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Scenario Outline: Logging in as <role>\n    Given I am a <role>\n\n    Examples:\n      | role  |\n      | admin |',
     bad: 'Feature: Logging in\n\n  Scenario Outline: Logging in as <role>\n    Given I am a <rol>\n\n    Examples:\n      | role  |\n      | admin |',
     message: 'Step variable "rol" does not exist in the examples table',
+    at: {line: 4, column: 18},
   },
   {
     name: 'one-space-between-tags',
@@ -500,6 +530,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: '@smoke @slow\nFeature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user',
     bad: '@smoke     @slow\nFeature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user',
     message: 'There is more than one space between the tags @smoke and @slow',
+    at: {line: 1, column: 1},
   },
   {
     name: 'only-one-when',
@@ -522,6 +553,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user\n    When I log in\n    Then I see my dashboard',
     bad: 'Feature: Logging in\n\n  Scenario: A known user logs in and out\n    Given I am a known user\n    When I log in\n    When I log out\n    Then I see the front page',
     message: 'Scenario "A known user logs in and out" contains 2 When statements (max 1)',
+    at: {line: 6, column: 5},
   },
   {
     name: 'required-tags',
@@ -549,6 +581,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  @issue-42\n  Scenario: A known user logs in\n    Given I am a known user',
     bad: 'Feature: Logging in\n\n  @smoke\n  Scenario: A known user logs in\n    Given I am a known user',
     message: 'No tag found matching ^@issue-\\d+$ for Scenario',
+    at: {line: 4, column: 3},
   },
   {
     name: 'scenario-size',
@@ -574,6 +607,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user\n    When I log in\n    Then I see my dashboard',
     bad: '# With "Scenario" set to 3:\nFeature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user\n    And I am on the login page\n    When I fill in my name\n    And I fill in my password\n    Then I see my dashboard',
     message: 'Element Scenario too long: actual 5, expected 3',
+    at: {line: 4, column: 3},
   },
   {
     name: 'use-and',
@@ -585,6 +619,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user\n    And I am on the login page\n    When I log in\n    Then I see my dashboard',
     bad: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user\n    Given I am on the login page\n    When I log in\n    Then I see my dashboard',
     message: 'Step "Given I am on the login page" should use And instead of Given',
+    at: {line: 5, column: 5},
   },
   {
     name: 'no-tags-on-backgrounds',
@@ -597,6 +632,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Background:\n    Given I am a known user\n\n  Scenario: Logging in works\n    When I log in\n\n  Scenario: Logging out works\n    When I log out',
     bad: 'Feature: Logging in\n\n  @setup\n  Background:\n    Given I am a known user\n\n  Scenario: Logging in works\n    When I log in',
     message: 'Tags on Backgrounds are disallowed',
+    at: {line: 4, column: 3},
   },
   {
     name: 'one-feature-per-file',
@@ -609,6 +645,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user',
     bad: 'Feature: Logging in\n\n  Scenario: A known user logs in\n    Given I am a known user\n\nFeature: Logging out\n\n  Scenario: A known user logs out\n    Given I am logged in',
     message: 'Multiple "Feature" definitions in the same file are disallowed',
+    at: {line: 6, column: 1},
   },
   {
     name: 'up-to-one-background-per-file',
@@ -621,6 +658,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Background:\n    Given I am a known user\n\n  Scenario: Logging in works\n    When I log in\n\n  Scenario: Logging out works\n    When I log out',
     bad: 'Feature: Logging in\n\n  Background:\n    Given I am a known user\n\n  Background:\n    Given I am on the login page\n\n  Scenario: Logging in works\n    When I log in',
     message: 'Multiple "Background" definitions in the same file are disallowed',
+    at: {line: 6, column: 3},
   },
   {
     name: 'background-before-scenarios',
@@ -634,6 +672,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Background:\n    Given I am a known user\n\n  Scenario: Logging in works\n    When I log in\n\n  Scenario: Logging out works\n    When I log out',
     bad: 'Feature: Logging in\n\n  Scenario: Logging in works\n    When I log in\n\n  Background:\n    Given I am a known user',
     message: 'A "Background" must come before the Scenarios it applies to',
+    at: {line: 6, column: 3},
   },
   {
     name: 'no-multiline-steps',
@@ -647,6 +686,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: 'Feature: Logging in\n\n  Scenario: A known user sees a welcome message\n    Given I am a known user\n    Then I see the message:\n      """\n      Welcome back. You last signed in\n      three days ago.\n      """',
     bad: 'Feature: Logging in\n\n  Scenario: A known user sees a welcome message\n    Given I am a known user\n    Then I see the message Welcome back, you last\n      signed in three days ago',
     message: 'Steps should begin with "Given", "When", "Then", "And" or "But". Multiline steps are disallowed',
+    at: {line: 6, column: 7},
   },
   {
     name: 'unknown-rule-in-directive',
@@ -660,6 +700,7 @@ export const RULE_DOCS: RuleDoc[] = [
     good: '# gurkencheck-disable-next-line name-length\nFeature: A name that is long for a good reason\n\n  Scenario: Logging in\n    Given I am a known user',
     bad: '# gurkencheck-disable-next-line name-lenght\nFeature: A name that is long for a good reason\n\n  Scenario: Logging in\n    Given I am a known user',
     message: 'A directive names "name-lenght", which is not a rule, so it switches nothing off. Did you mean "name-length"?',
+    at: {line: 1},
   },
   {
     name: 'unknown-directive',
@@ -673,5 +714,6 @@ export const RULE_DOCS: RuleDoc[] = [
     good: '# gurkencheck-disable-next-line name-length\nFeature: A name that is long for a good reason\n\n  Scenario: Logging in\n    Given I am a known user',
     bad: '# gurkencheck-disable-nextline name-length\nFeature: A name that is long for a good reason\n\n  Scenario: Logging in\n    Given I am a known user',
     message: '"gurkencheck-disable-nextline" is not a directive, so it switches nothing off. Did you mean "gurkencheck-disable-next-line"?',
+    at: {line: 1},
   },
 ];

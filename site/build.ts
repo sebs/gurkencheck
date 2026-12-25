@@ -8,7 +8,9 @@ import path from 'node:path';
 import {DEFAULT_CONFIG_FILE_NAME} from '../src/config-parser.ts';
 import {DEFAULT_IGNORE_FILE_NAME} from '../src/feature-finder.ts';
 import {RECOMMENDED} from '../src/presets.ts';
+import {DIRECTIVE_CHECKS} from '../src/suppressions.ts';
 import {RULE_DOCS} from './content.ts';
+import {featureBlock} from './feature.ts';
 import {renderMarkdown} from './markdown.ts';
 import {
   anchorFor,
@@ -91,24 +93,56 @@ function isRecommended(rule: RuleDoc): boolean {
 
 const RECOMMENDED_BADGE = '<span class="badge">Recommended</span>';
 
+const recommended = configurable.filter(isRecommended);
+
+/** The checks on the directives themselves, which warn with no configuration at all. */
+const directiveChecks = configurable.filter((rule) =>
+  (DIRECTIVE_CHECKS as readonly string[]).includes(rule.name),
+);
+
+/** What is left: off until a configuration file switches it on. */
+const optional = configurable.filter(
+  (rule) => !isRecommended(rule) && !directiveChecks.includes(rule),
+);
+
 /** Where the migration guide is read from: the copy GitHub shows, so the two never differ. */
 const MIGRATING_SOURCE = path.join(import.meta.dirname, '..', 'MIGRATING.md');
 
-/**
- * `picker` is the version picker, and is empty on the pages that do without
- * one. It is offered with the rules, because a rule is the thing that
- * differs between releases: a setting that arrived in one, a message that
- * was reworded in another. The rest of the site reads the same either way.
- */
-function header(root: string, picker = ''): string {
+/** The tab icon, drawn again beside the name: the tick a clean run earns. */
+const LOGO =
+  '<svg class="logo" viewBox="0 0 64 64" width="22" height="22" aria-hidden="true" focusable="false">' +
+  '<rect width="64" height="64" rx="14" fill="#2f6f4f"/>' +
+  '<path d="M16 33.5 27 45 48 20" fill="none" stroke="#fff" stroke-width="8" ' +
+  'stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+interface HeaderOptions {
+  /**
+   * The version picker, left out on the pages that do without one. It is
+   * offered with the rules, because a rule is the thing that differs between
+   * releases: a setting that arrived in one, a message that was reworded in
+   * another. The rest of the site reads the same either way.
+   */
+  picker?: string;
+  /** The page of the site's own navigation that the reader is on, or below. */
+  current?: string;
+  /** True on a page below `current` rather than on it: a rule, under Rules. */
+  within?: boolean;
+}
+
+function header(root: string, {picker = '', current, within = false}: HeaderOptions = {}): string {
+  const link = (target: string, label: string): string => {
+    const state = target !== current ? '' : within ? ' aria-current="true"' : ' aria-current="page"';
+    return `<a href="${root}/${target}"${state}>${label}</a>`;
+  };
+
   return `<header class="site"><div class="inner">
-<a class="name" href="${root}/index.html">${SITE_NAME}</a>
+<a class="name" href="${root}/index.html">${LOGO}${SITE_NAME}</a>
+${picker}
 <span class="tagline">${escapeHtml(TAGLINE)}</span>
 <nav class="project" aria-label="Project">
-${picker}
-<a href="${root}/${RULES_INDEX}">Rules</a>
-<a href="${root}/${STATS_PAGE}">Stats</a>
-<a href="${root}/${MIGRATING_PAGE}">Migrating</a>
+${link(RULES_INDEX, 'Rules')}
+${link(STATS_PAGE, 'Stats')}
+${link(MIGRATING_PAGE, 'Migrating')}
 <a href="${NPM_URL}">npm</a>
 <a href="${REPO_URL}">${GITHUB_MARK}GitHub</a>
 </nav>
@@ -128,7 +162,17 @@ function breadcrumbs(root: string, trail: Crumb[], current: string): string {
 <li><span aria-current="page">${escapeHtml(current)}</span></li></ol></nav>`;
 }
 
-function sidebar(root: string, currentRule?: string): string {
+/**
+ * Every rule, in a list down the side of the page.
+ *
+ * It is written after the page's own content, and put beside it by the
+ * stylesheet: on a screen too narrow for two columns it then follows the
+ * rule somebody came to read, instead of standing in front of it.
+ *
+ * `repeats` is for the page that is itself the list of every rule, where a
+ * narrow screen would show the same list twice.
+ */
+function sidebar(root: string, currentRule?: string, repeats = false): string {
   const group = (heading: string, rules: RuleDoc[]): string => `
 <h2>${escapeHtml(heading)}</h2>
 <ul>${rules
@@ -138,7 +182,7 @@ function sidebar(root: string, currentRule?: string): string {
     })
     .join('')}</ul>`;
 
-  return `<nav class="rules" aria-label="Rules">
+  return `<nav class="rules${repeats ? ' repeats' : ''}" aria-label="Rules">
 ${group('Rules you switch on', configurable)}
 ${group('Always on', alwaysOn)}
 </nav>`;
@@ -148,42 +192,88 @@ function codeBlock(source: string): string {
   return `<pre><code>${escapeHtml(source)}</code></pre>`;
 }
 
-function example(kind: 'good' | 'bad', source: string, outcome?: string): string {
+/** `3:5` when the rule knows a column and `3` when it does not, as the linter prints it. */
+function position(at: {line: number; column?: number}): string {
+  return at.column === undefined ? String(at.line) : `${at.line}:${at.column}`;
+}
+
+/**
+ * The finding under a failing example, set out as the linter prints one:
+ * where, how serious, what, and which rule. Every example is shown with its
+ * rule switched `"on"`, so every one of them is an error.
+ */
+function finding(rule: RuleDoc): string {
+  const gap = '    ';
+  const where = rule.at === undefined ? '' : `<span class="at">${position(rule.at)}</span>${gap}`;
+  return `<p class="outcome"><span class="says">${escapeHtml(SITE_NAME)} reports</span>
+<code>${where}<span class="severity">error</span>${gap}${escapeHtml(rule.message)}${gap}<span class="rule">${escapeHtml(rule.name)}</span></code></p>`;
+}
+
+/**
+ * A feature file that passes, or one that fails with the line the finding is
+ * on marked in it.
+ */
+function example(kind: 'good' | 'bad', rule: RuleDoc): string {
   const label = kind === 'good' ? 'Passes' : 'Fails';
   const mark = kind === 'good' ? '&#10003;' : '&#10007;';
-  const footer =
-    outcome === undefined
-      ? ''
-      : `<p class="outcome">${escapeHtml(SITE_NAME)} reports: <code>${escapeHtml(outcome)}</code></p>`;
+  const block = kind === 'good' ? featureBlock(rule.good) : featureBlock(rule.bad, rule.at?.line);
   return `<div class="example ${kind}">
 <div class="label"><span aria-hidden="true">${mark}</span> ${label}</div>
-${codeBlock(source)}
-${footer}
+${block}
+${kind === 'good' ? '' : finding(rule)}
 </div>`;
 }
+
+const SETTING_COLUMNS = ['Setting', 'Value', 'If you leave it out', 'What it does'] as const;
 
 function settingsTable(rule: RuleDoc): string {
   if (rule.settings === undefined || rule.settings.length === 0) {
     return `<p>This rule has no settings. Switch it on with <code>"${escapeHtml(rule.name)}": "on"</code>.</p>`;
   }
 
+  // A value you could type is set as code: `0`, `true`, `"yes"`. A default
+  // that is described rather than written - "the Step setting" - is prose.
+  const fallback = (value: string): string =>
+    /\s/.test(value) ? escapeHtml(value) : `<code>${escapeHtml(value)}</code>`;
+
+  // The labels are for a phone, where the rows are restacked and the column
+  // headings are no longer above the cells they describe.
   const rows = rule.settings
     .map(
       (setting) => `<tr id="${anchorFor(`${rule.name}-${setting.name}`)}">
 <td><code>${escapeHtml(setting.name)}</code></td>
-<td>${escapeHtml(setting.type)}</td>
-<td><code>${escapeHtml(setting.fallback)}</code></td>
+<td data-label="${SETTING_COLUMNS[1]}">${escapeHtml(setting.type)}</td>
+<td data-label="${SETTING_COLUMNS[2]}">${fallback(setting.fallback)}</td>
 <td>${escapeHtml(setting.description)}</td>
 </tr>`,
     )
     .join('\n');
 
-  return `<div class="wide"><table>
-<thead><tr><th>Setting</th><th>Value</th><th>If you leave it out</th><th>What it does</th></tr></thead>
+  return `<table>
+<thead><tr>${SETTING_COLUMNS.map((column) => `<th>${column}</th>`).join('')}</tr></thead>
 <tbody>
 ${rows}
 </tbody>
-</table></div>`;
+</table>`;
+}
+
+/**
+ * The way from one rule to the next, in the order the list down the side
+ * has them. That list scrolls on its own, so the rule being read may be out
+ * of sight in it; these two links are always where the page ends.
+ */
+function neighbours(rule: RuleDoc): string {
+  const inOrder = [...configurable, ...alwaysOn];
+  const index = inOrder.indexOf(rule);
+  const link = (other: RuleDoc | undefined, rel: 'prev' | 'next', label: string): string =>
+    other === undefined
+      ? ''
+      : `<a rel="${rel}" href="../${pageFor(other.name)}"><span class="dir">${label}</span> <code>${escapeHtml(other.name)}</code></a>`;
+
+  return `<nav class="neighbours" aria-label="Rules before and after this one">
+${link(inOrder[index - 1], 'prev', 'Previous rule')}
+${link(inOrder[index + 1], 'next', 'Next rule')}
+</nav>`;
 }
 
 function rulePage(rule: RuleDoc, target: Target): string {
@@ -217,19 +307,20 @@ ${codeBlock(rule.config)}
 ${settingsTable(rule)}
 
 <h2>Examples</h2>
-${example('good', rule.good)}
-${example('bad', rule.bad, rule.message)}`;
+${example('good', rule)}
+${example('bad', rule)}`;
 
-  const body = `${header('..', versionPicker(filePath, target))}
+  const body = `${header('..', {picker: versionPicker(filePath, target), current: RULES_INDEX, within: true})}
 <div class="layout">
-${sidebar('..', rule.name)}
 <main id="main">
 ${breadcrumbs('..', trail, rule.name)}
 <h1><code>${escapeHtml(rule.name)}</code>${badge}</h1>
 <p class="lede">${escapeHtml(rule.summary)}</p>
 
 ${anchorHeadings(sections).html}
+${neighbours(rule)}
 </main>
+${sidebar('..', rule.name)}
 </div>`;
 
   const description = summarise(
@@ -277,9 +368,8 @@ function rulesIndexPage(target: Target): string {
     'each with an example that passes and one that fails.',
   );
 
-  const body = `${header('..', versionPicker(RULES_INDEX, target))}
+  const body = `${header('..', {picker: versionPicker(RULES_INDEX, target), current: RULES_INDEX})}
 <div class="layout">
-${sidebar('..')}
 <main id="main">
 ${breadcrumbs('..', trail, 'Rules')}
 <h1>Rules</h1>
@@ -299,6 +389,7 @@ cannot be checked at all.</p>
 ${ruleList('..', alwaysOn)}`).html
   }
 </main>
+${sidebar('..', undefined, true)}
 </div>`;
 
   return page({
@@ -343,6 +434,47 @@ function ruleList(root: string, rules: RuleDoc[]): string {
     .join('\n')}</ul>`;
 }
 
+/**
+ * Rule names and nothing else, for the home page: each is a link to the page
+ * that says the rest, and the list of all of them with a line apiece is
+ * `rules/`.
+ */
+function ruleNames(root: string, rules: RuleDoc[]): string {
+  return `<ul class="rule-names">${rules
+    .map((rule) => `<li><a href="${root}/${pageFor(rule.name)}"><code>${escapeHtml(rule.name)}</code></a></li>`)
+    .join('\n')}</ul>`;
+}
+
+/**
+ * A long page: what it is, the list of its sections, and the sections.
+ *
+ * The list sits between the two, which is where a narrow screen shows it.
+ * On a wide one the stylesheet moves it to the side and keeps it in view, so
+ * that somewhere down a long page there is still a way to another part of it.
+ * The link after the page does that job on a narrow screen.
+ */
+function article(intro: string, sections: string): string {
+  const {html, headings} = anchorHeadings(sections);
+  const contents = tableOfContents(headings);
+  if (contents === '') {
+    return `<main id="main">
+${intro}
+${html}
+</main>`;
+  }
+
+  return `<main id="main" class="with-contents">
+<div class="intro">
+${intro}
+</div>
+${contents}
+<div class="sections">
+${html}
+</div>
+</main>
+<a class="to-contents" href="#on-this-page"><span aria-hidden="true">&uarr;</span> On this page</a>`;
+}
+
 function indexPage(target: Target): string {
   const intro = `<h1>${escapeHtml(SITE_NAME)}</h1>
 <p class="lede">${escapeHtml(TAGLINE)} It reads your <code>.feature</code> files and tells you
@@ -381,7 +513,7 @@ that checked nothing is not a clean one.</p>
 <h2>Feature files in another language</h2>
 <p>Gherkin is translated into dozens of languages. A file says which one it is written in
 with a header on its first line:</p>
-${codeBlock(`# language: fr
+${featureBlock(`# language: fr
 Fonctionnalité: Se déconnecter
 
   Scénario: Se déconnecter
@@ -400,17 +532,17 @@ ${codeBlock(`{
   "no-dupe-scenario-names": ["on", "in-feature"]
 }`)}
 <p>An entry is one of three things:</p>
-<div class="wide"><table>
+<table>
 <thead><tr><th>Entry</th><th>What it means</th></tr></thead>
 <tbody>
 <tr><td><code>gurkencheck:recommended</code></td><td>The built-in recommended rules.</td></tr>
 <tr><td><code>./team/.gurkencheckrc</code></td><td>Another file, resolved from the file doing the extending.</td></tr>
 <tr><td><code>@acme/gurkencheck-config</code></td><td>An installed package exporting a configuration, as JSON or as a module.</td></tr>
 </tbody>
-</table></div>
+</table>
 
 <h2>Command line options</h2>
-<div class="wide"><table>
+<table>
 <thead><tr><th>Option</th><th>What it does</th></tr></thead>
 <tbody>
 <tr><td><code>-f, --format</code></td><td>Output format: <code>stylish</code> (the default), <code>json</code>, <code>junit</code>, <code>sarif</code> or <code>tap</code> - <code>xunit</code> is the old name for <code>junit</code> - or the path to a formatter of your own.</td></tr>
@@ -422,7 +554,7 @@ ${codeBlock(`{
 <tr><td><code>-h, --help</code></td><td>Show the options.</td></tr>
 <tr><td><code>-v, --version</code></td><td>Show the version number.</td></tr>
 </tbody>
-</table></div>
+</table>
 
 <h2>Reading the output</h2>
 <p>Findings go to <strong>stdout</strong>, so <code>gurkencheck &gt; report.json</code> and
@@ -452,7 +584,7 @@ ${codeBlock(`[
 ]`)}
 <p><code>column</code> is left out of a finding that has none, and a finding about the whole
 file has <code>line</code> 0.</p>
-<div class="wide"><table>
+<table>
 <thead><tr><th>Format</th><th>What reads it</th></tr></thead>
 <tbody>
 <tr><td><code>json</code></td><td>Anything built around eslint's JSON: report viewers, annotation actions, dashboards.</td></tr>
@@ -460,7 +592,7 @@ file has <code>line</code> 0.</p>
 <tr><td><code>sarif</code></td><td>GitHub code scanning, and other tools that read SARIF 2.1.0. See <a href="#reporting-to-github-code-scanning">Reporting to GitHub code scanning</a>.</td></tr>
 <tr><td><code>tap</code></td><td>Anything that reads the Test Anything Protocol.</td></tr>
 </tbody>
-</table></div>
+</table>
 
 <h2>Watching for changes</h2>
 <p><code>--watch</code> checks once, then again whenever a feature file or your configuration
@@ -573,7 +705,7 @@ scanning needs in order to match a finding to a file in the repository.</p>
 <h2>Switching a rule off for one place</h2>
 <p>Ignoring a whole file is often too blunt: one long step name should not cost you every
 other check in that file. Write a comment in the feature file instead.</p>
-${codeBlock(`# gurkencheck-disable-next-line name-length
+${featureBlock(`# gurkencheck-disable-next-line name-length
   Scenario: A name that is long for a good reason and stays that way
 
 # gurkencheck-disable use-and, name-length
@@ -581,7 +713,7 @@ ${codeBlock(`# gurkencheck-disable-next-line name-length
 # gurkencheck-enable use-and
 
 # gurkencheck-disable-file no-trailing-spaces`)}
-<div class="wide"><table>
+<table>
 <thead><tr><th>Directive</th><th>What it covers</th></tr></thead>
 <tbody>
 <tr><td><code>gurkencheck-disable-next-line</code></td><td>The line directly below the comment.</td></tr>
@@ -589,22 +721,30 @@ ${codeBlock(`# gurkencheck-disable-next-line name-length
 <tr><td><code>gurkencheck-enable</code></td><td>Resumes the rules a <code>gurkencheck-disable</code> switched off.</td></tr>
 <tr><td><code>gurkencheck-disable-file</code></td><td>The whole file, wherever the comment appears.</td></tr>
 </tbody>
-</table></div>
+</table>
 <p>Name the rules you mean, separated by commas or spaces. A directive naming no rules
 covers all of them. Comments inside a doc string are text and are left alone.</p>
 <p>The ${alwaysOn.length} always-on rules cannot be switched off this way. A file that breaks
 one of them cannot be read at all, so hiding the message would leave nothing in its place.</p>
 
 <h2>Rules you switch on</h2>
-<p>A configuration file names the ones it wants. With no configuration file, the
-${Object.keys(RECOMMENDED).length} marked <em>Recommended</em> run and the rest stay off. Each
-page shows an example that passes and one that fails.</p>
-${ruleList('.', configurable)}
+<p>A configuration file names the ones it wants. Each has a page of its own, with an example
+that passes and one that fails; <a href="./${RULES_INDEX}">the list of all
+${RULE_DOCS.length} rules</a> says in a line what each one checks.</p>
+<p>These ${recommended.length} are the <strong>recommended</strong> rules, which run when
+there is no configuration file:</p>
+${ruleNames('.', recommended)}
+<p>These ${optional.length} stay off until a configuration file names them:</p>
+${ruleNames('.', optional)}
+<p>The last ${directiveChecks.length} check the
+<a href="#switching-a-rule-off-for-one-place">directives</a> themselves, and warn until a
+configuration file says otherwise:</p>
+${ruleNames('.', directiveChecks)}
 
 <h2>Always on</h2>
 <p>These ${alwaysOn.length} are not really settings. They describe things Gherkin itself
 refuses to read, so a file that breaks one of them cannot be checked at all.</p>
-${ruleList('.', alwaysOn)}
+${ruleNames('.', alwaysOn)}
 
 <h2>Writing your own formatter</h2>
 <p>Pass a path or a package name to <code>--format</code>. The module exports a function
@@ -687,7 +827,6 @@ and the file names are not. <a href="./${MIGRATING_PAGE}">Migrating from gherkin
 everything you have to change and everything you might notice, and
 <a href="./${MIGRATING_PAGE}#${ORIGIN_SECTION}">says where the project comes from</a>.</p>`;
 
-  const {html, headings} = anchorHeadings(sections);
   const description = summarise(
     TAGLINE,
     `Install it, switch on the ${RULE_DOCS.length} rules your team wants,`,
@@ -695,12 +834,8 @@ everything you have to change and everything you might notice, and
   );
 
   const body = `${header('.')}
-<div class="layout single">
-<main id="main">
-${intro}
-${tableOfContents(headings)}
-${html}
-</main>
+<div class="layout">
+${article(intro, sections)}
 </div>`;
 
   return page({
@@ -935,7 +1070,7 @@ pull request where the person who has to agree to the work is not going to run t
 themselves.</p>
 
 <h2>Options</h2>
-<div class="wide"><table>
+<table>
 <thead><tr><th>Option</th><th>What it does</th></tr></thead>
 <tbody>
 <tr><td><code>-f, --format</code></td><td>Output format: <code>text</code> (the default), <code>json</code> or <code>md</code>. These are the stats command's own formats; the linter's do not apply here.</td></tr>
@@ -945,7 +1080,7 @@ themselves.</p>
 <tr><td><code>--top</code></td><td>How many entries each list in the text and Markdown reports shows. Ten by default, and it changes nothing under <code>--format json</code>, which never cuts a list short.</td></tr>
 <tr><td><code>-h, --help</code></td><td>Show the options.</td></tr>
 </tbody>
-</table></div>
+</table>
 <p>Everything the command can refuse is refused before a file is read: a format that does not
 exist, a <code>--top</code> that is not a whole number, a language code that is not a dialect,
 an argument that is neither a feature file, a directory nor a glob. Any of those exits
@@ -967,19 +1102,15 @@ invented here would be quoted back as a standard. The report says
 <code>lower is more reuse</code> and stops there. What to do about it is yours, and holding a
 team to it afterwards is what the <a href="./${RULES_INDEX}">rules</a> are for.</p>`;
 
-  const {html, headings} = anchorHeadings(sections);
-
-  const body = `${header('.')}
-<div class="layout single">
-<main id="main">
-${breadcrumbs('.', trail, 'Statistics')}
+  const intro = `${breadcrumbs('.', trail, 'Statistics')}
 <h1>Feature file statistics</h1>
 <p class="lede">A suite of feature files grows one scenario at a time, so nobody knows what it
 adds up to. <code>gurkencheck stats</code> counts it: how many test cases really run, how much
-of the step vocabulary is shared, and where the same sentence has been written two ways.</p>
-${tableOfContents(headings)}
-${html}
-</main>
+of the step vocabulary is shared, and where the same sentence has been written two ways.</p>`;
+
+  const body = `${header('.', {current: STATS_PAGE})}
+<div class="layout">
+${article(intro, sections)}
 </div>`;
 
   return page({
@@ -1051,17 +1182,13 @@ function migratingPage(target: Target): string {
     'and the bugs that were fixed on the way.',
   );
 
-  const {html, headings} = anchorHeadings(`${guide.body}\n\n${originSection()}`);
-
-  const body = `${header('.')}
-<div class="layout single">
-<main id="main">
-${breadcrumbs('.', trail, 'Migrating')}
+  const intro = `${breadcrumbs('.', trail, 'Migrating')}
 <h1>${escapeHtml(guide.title)}</h1>
-${guide.intro.replace(/^<p>/, '<p class="lede">')}
-${tableOfContents(headings)}
-${html}
-</main>
+${guide.intro.replace(/^<p>/, '<p class="lede">')}`;
+
+  const body = `${header('.', {current: MIGRATING_PAGE})}
+<div class="layout">
+${article(intro, `${guide.body}\n\n${originSection()}`)}
 </div>`;
 
   return page({
@@ -1097,11 +1224,13 @@ ${html}
  */
 function notFoundPage(target: Target): string {
   const body = `${header(SITE_URL)}
-<div class="layout single">
+<div class="layout">
 <main id="main">
 <h1>Page not found</h1>
-<p class="lede">That address is not part of this site. It may have moved when a rule was
-renamed.</p>
+<p class="lede">That address is not part of this site.</p>
+<p>If the version picker brought you here, the release you chose does not have this page:
+a rule has one from the release that added it, and the picker offers every release whether
+or not the rule was in it. Otherwise the page may have moved when a rule was renamed.</p>
 <p><a href="${absolute('')}">Start from the home page</a>, or
 <a href="${absolute(RULES_INDEX)}">look through the list of rules</a>.</p>
 </main>

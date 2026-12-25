@@ -175,6 +175,24 @@ ${escapeHtml(SITE_NAME)} ${escapeHtml(target.version)}.
 `;
 }
 
+/**
+ * Two things every page has to say about its markup, said in one place.
+ *
+ * A code block scrolls sideways on a narrow screen, and a keyboard can only
+ * scroll what it can focus. And on a phone the rows of a table are restacked
+ * as blocks, at which point a browser stops treating it as a table unless
+ * each part says what it is.
+ */
+function forEveryReader(body: string): string {
+  return body
+    .replace(/<pre(?=[\s>])/g, '<pre tabindex="0"')
+    .replace(/<table(?=[\s>])/g, '<table role="table"')
+    .replace(/<(thead|tbody)>/g, '<$1 role="rowgroup">')
+    .replace(/<tr(?=[\s>])/g, '<tr role="row"')
+    .replace(/<th>/g, '<th role="columnheader">')
+    .replace(/<td(?=[\s>])/g, '<td role="cell"');
+}
+
 export interface PageOptions {
   /** What the browser tab and the search result say. */
   title: string;
@@ -256,7 +274,7 @@ export function page({
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-${archivedNotice(path, target)}${body}
+${archivedNotice(path, target)}${forEveryReader(body)}
 <footer>
 <p>${escapeHtml(SITE_NAME)} ${escapeHtml(version())} &middot; free software under the ${escapeHtml(LICENCE)} licence</p>
 <p><a href="${REPO_URL}">Source on GitHub</a> &middot;

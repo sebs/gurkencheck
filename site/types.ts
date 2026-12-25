@@ -40,4 +40,11 @@ export interface RuleDoc {
   bad: string;
   /** The message you would see for the bad example. */
   message: string;
+  /**
+   * Where the linter reports the bad example, as it prints it: the line, and
+   * the column when the rule knows one. Line 0 is a finding about the whole
+   * file rather than a line of it. Left out when the example is a sketch of
+   * several files, which has no one place to point at.
+   */
+  at?: {line: number; column?: number};
 }
