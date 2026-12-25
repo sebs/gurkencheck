@@ -318,7 +318,9 @@ vim.lsp.config('gurkencheck', {
 vim.lsp.enable('gurkencheck')
 ```
 
-A server serves one folder: the root the editor names when it starts it.
+A server serves one folder: the root the editor names when it starts it. Named none, it
+serves the directory it was started in. Named one it cannot use - a folder that is not
+there, or not on this machine - it says so and checks nothing.
 
 ## Machine-readable output
 

@@ -113,8 +113,11 @@ function canonical(file: string): string {
   }
 }
 
+/** True for a `file:` URI. A scheme is the same in any case: `FILE:` is one too. */
+const isFileUri = (uri: string): boolean => /^file:/iu.test(uri);
+
 function toPath(uri: string): string | undefined {
-  if (!uri.startsWith('file:')) {
+  if (!isFileUri(uri)) {
     return undefined;
   }
   try {
@@ -126,7 +129,7 @@ function toPath(uri: string): string | undefined {
 
 /** The path a `file:` URI spells out, links and letter case left as they are. */
 function toNamedPath(uri: string): string | undefined {
-  if (!uri.startsWith('file:')) {
+  if (!isFileUri(uri)) {
     return undefined;
   }
   try {
@@ -179,6 +182,13 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
   let rootAsNamed = root;
   /** The URI each file's findings were last sent under. */
   const publishedAs = new Map<string, string>();
+  /**
+   * Why nothing is checked, when the editor named a folder that cannot be
+   * served. Such a folder used to be noted in the log and the directory the
+   * server happened to be started in checked in its place - a tree the
+   * editor had not asked about, which may be the home folder.
+   */
+  let unusable: string | undefined;
   /** True once `initialize` has been asked for, and once it was answered. */
   let initializing = false;
   let initialized = false;
@@ -297,6 +307,11 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
   let workspaceTimer: NodeJS.Timeout | undefined;
 
   const checkWorkspace = async (): Promise<void> => {
+    if (unusable !== undefined) {
+      tell(unusable);
+      settings = undefined;
+      return;
+    }
     settings = await readSettings();
     const previous = new Set(shown.keys());
     if (settings === undefined) {
@@ -499,11 +514,13 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
     const folder =
       params.workspaceFolders?.[0]?.uri ?? params.rootUri ?? (params.rootPath ? pathToFileURL(params.rootPath).href : undefined);
     const folderPath = folder === undefined ? undefined : toPath(folder);
-    if (folderPath !== undefined && folderPath !== process.cwd()) {
+    if (folder !== undefined && folderPath === undefined) {
+      unusable = `The workspace folder "${folder}" is not a folder on this machine, so nothing is checked.`;
+    } else if (folderPath !== undefined && folderPath !== process.cwd()) {
       try {
         process.chdir(folderPath);
       } catch (thrown) {
-        log(`Could not change to the workspace folder "${folderPath}": ${reasonOf(thrown)}`);
+        unusable = `The workspace folder "${folderPath}" cannot be used, so nothing is checked: ${reasonOf(thrown)}`;
       }
     }
     root = process.cwd();
@@ -533,7 +550,7 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
 
   connection.onNotification('initialized', () => {
     void runWorkspace().then(() => {
-      if (watchers.dynamic && !shuttingDown) {
+      if (watchers.dynamic && !shuttingDown && unusable === undefined) {
         connection
           .request('client/registerCapability', {
             registrations: [

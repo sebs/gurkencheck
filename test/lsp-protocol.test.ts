@@ -308,3 +308,55 @@ test('a document opened with no text is not taken in, and the workspace is still
   session.client.notify('exit');
   assert.equal(await session.exit, 0);
 });
+
+/** What the server said and showed, a moment after being started for a folder named this way. */
+async function startedFor(rootUri: string | null): Promise<{shown: string[]; published: string[]; session: Served}> {
+  const session = served(process.cwd());
+  await session.client.request('initialize', {rootUri, capabilities: {}});
+  session.client.notify('initialized', {});
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  return {
+    shown: session.told.filter(([method]) => method === 'window/showMessage').map(([, params]) => (params as {message: string}).message),
+    published: session.told.filter(([method]) => method === 'textDocument/publishDiagnostics').map(([, params]) => (params as {uri: string}).uri),
+    session,
+  };
+}
+
+test('a folder that cannot be served is said, and the directory the server was started in is not checked in its place', async () => {
+  // Where the server is started: a project with something to find.
+  const startedInProject = project({'.gurkencheckrc': '{"no-trailing-spaces": "on"}', 'here.feature': 'Feature: Here \n', 'a-file': ''});
+  for (const [rootUri, said] of [
+    [pathToFileURL(path.join(startedInProject, 'no-such-folder')).href, /cannot be used, so nothing is checked: ENOENT/u],
+    [pathToFileURL(path.join(startedInProject, 'a-file')).href, /cannot be used, so nothing is checked: ENOTDIR/u],
+    ['vscode-remote://ssh-remote+host/home/me/project', /is not a folder on this machine, so nothing is checked/u],
+  ] as const) {
+    process.chdir(startedInProject);
+    const {shown, published, session} = await startedFor(rootUri);
+    assert.equal(shown.length, 1, rootUri);
+    assert.match(shown[0]!, said);
+    assert.deepEqual(published, [], rootUri);
+    // An open document is not checked either.
+    const uri = pathToFileURL(path.join(startedInProject, 'here.feature')).href;
+    session.client.notify('textDocument/didOpen', {textDocument: {uri, version: 1, text: 'Feature: Here \n'}});
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.ok(!session.told.some(([method]) => method === 'textDocument/publishDiagnostics'));
+    session.client.notify('exit');
+    await session.exit;
+  }
+});
+
+test('a folder named with the scheme in capitals is served, and with no folder named the directory the server is in', async () => {
+  const root = project({'.gurkencheckrc': '{"no-trailing-spaces": "on"}', 'here.feature': 'Feature: Here \n'});
+  const elsewhere = project({});
+  for (const [startIn, rootUri] of [
+    [elsewhere, pathToFileURL(root).href.replace(/^file:/u, 'FILE:')],
+    [root, null],
+  ] as const) {
+    process.chdir(startIn);
+    const {shown, published, session} = await startedFor(rootUri);
+    assert.deepEqual(shown, []);
+    assert.deepEqual(published, [pathToFileURL(path.join(root, 'here.feature')).href]);
+    session.client.notify('exit');
+    await session.exit;
+  }
+});

@@ -523,7 +523,9 @@ ${codeBlock(`vim.lsp.config('gurkencheck', {
   root_markers = {'.gurkencheckrc', 'package.json', '.git'},
 })
 vim.lsp.enable('gurkencheck')`)}
-<p>A server serves one folder: the root the editor names when it starts it.</p>
+<p>A server serves one folder: the root the editor names when it starts it. Named none, it
+serves the directory it was started in. Named one it cannot use &mdash; a folder that is not
+there, or not on this machine &mdash; it says so and checks nothing.</p>
 
 <h2>Counting what is in your files</h2>
 <p>The same files answer a different question. Before a team agrees a convention it helps to
