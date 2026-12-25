@@ -11,6 +11,7 @@ const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.me
   main: string;
   dependencies?: Record<string, string>;
   contributes: {configuration: {properties: Record<string, {scope: string}>}};
+  activationEvents: string[];
 };
 
 test('the VS Code extension is packed with the packages it runs on', () => {
@@ -35,4 +36,11 @@ test('the settings the extension reads are the ones it tells VS Code about', () 
   for (const property of Object.values(manifest.contributes.configuration.properties)) {
     assert.equal(property.scope, 'resource');
   }
+});
+
+test('the extension is started in a window with no feature file yet', () => {
+  // workspaceContains is looked at once, when the window opens, and the
+  // onLanguage events need another extension to bring the language: neither
+  // sees the first feature file of a project being created.
+  assert.ok(manifest.activationEvents.includes('onStartupFinished'));
 });

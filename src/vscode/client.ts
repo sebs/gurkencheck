@@ -488,7 +488,10 @@ export interface ClientOptions {
   server?: string;
 }
 
-/** Starts the extension: a server for every folder in the workspace. */
+/**
+ * Starts the extension: a server for every folder of the workspace that
+ * holds a feature file, now or later.
+ */
 export function activate(api: Vscode, context: vscode.ExtensionContext, options: ClientOptions = {}): Client {
   const output = api.window.createOutputChannel('gurkencheck');
   const diagnostics = api.languages.createDiagnosticCollection(SOURCE);
@@ -506,20 +509,50 @@ export function activate(api: Vscode, context: vscode.ExtensionContext, options:
     return folder === undefined ? undefined : servers.get(folder.uri.toString());
   };
 
+  const isOpen = (folder: vscode.WorkspaceFolder): boolean =>
+    (api.workspace.workspaceFolders ?? []).some((open) => open.uri.toString() === folder.uri.toString());
+
+  /**
+   * Starts a folder's server if the folder holds a feature file.
+   *
+   * VS Code starts the extension where a workspace holds a feature file
+   * when it is opened, and for a language of feature files that only
+   * another extension brings. The first feature file of a project, created
+   * in a window that was open already, started nothing, and was not checked
+   * until the window was loaded again. So the extension is started in every
+   * window now - and a server only where there is something to check, as
+   * each is a process of its own.
+   */
+  const startIfNeeded = async (folder: vscode.WorkspaceFolder): Promise<void> => {
+    if (folder.uri.scheme !== 'file' || servers.has(folder.uri.toString())) return;
+    const found = await api.workspace.findFiles(new api.RelativePattern(folder, '**/*.feature'), undefined, 1);
+    // Closed while the search went on, or started by a file opened since.
+    if (found.length > 0 && isOpen(folder)) startFor(folder);
+  };
+  /** Starts the server of the folder a feature file is in. */
+  const startForFile = (uri: vscode.Uri): void => {
+    const folder = uri.scheme === 'file' ? api.workspace.getWorkspaceFolder(uri) : undefined;
+    if (folder !== undefined) startFor(folder);
+  };
+
   for (const folder of api.workspace.workspaceFolders ?? []) {
-    startFor(folder);
+    void startIfNeeded(folder);
   }
+  // The first feature file of a folder, whoever writes it.
+  const created = api.workspace.createFileSystemWatcher('**/*.feature');
 
   context.subscriptions.push(
     output,
     diagnostics,
+    created,
+    created.onDidCreate(startForFile),
     api.workspace.onDidChangeWorkspaceFolders(({added, removed}) => {
       for (const folder of removed) {
         const key = folder.uri.toString();
         void servers.get(key)?.stop();
         servers.delete(key);
       }
-      for (const folder of added) startFor(folder);
+      for (const folder of added) void startIfNeeded(folder);
       for (const server of servers.values()) server.foldersChanged();
     }),
     // The settings are the server's command line, which it reads once.
@@ -528,7 +561,12 @@ export function activate(api: Vscode, context: vscode.ExtensionContext, options:
         if (event.affectsConfiguration(SOURCE, server.folder.uri)) void server.restart();
       }
     }),
-    api.workspace.onDidOpenTextDocument((document) => serverFor(document.uri)?.open(document)),
+    api.workspace.onDidOpenTextDocument((document) => {
+      // One the search does not find, or has not found yet. A server that
+      // is only starting takes the document with the others that are open.
+      if (isFeatureFile(document)) startForFile(document.uri);
+      serverFor(document.uri)?.open(document);
+    }),
     api.workspace.onDidChangeTextDocument(({document}) => serverFor(document.uri)?.change(document)),
     api.workspace.onDidSaveTextDocument((document) => serverFor(document.uri)?.save(document)),
     api.workspace.onDidCloseTextDocument((document) => serverFor(document.uri)?.close(document)),
@@ -541,7 +579,10 @@ export function activate(api: Vscode, context: vscode.ExtensionContext, options:
       {providedCodeActionKinds: [api.CodeActionKind.QuickFix]},
     ),
     api.commands.registerCommand('gurkencheck.restart', async () => {
-      await Promise.all([...servers.values()].map((server) => server.restart()));
+      await Promise.all([
+        ...[...servers.values()].map((server) => server.restart()),
+        ...(api.workspace.workspaceFolders ?? []).map((folder) => startIfNeeded(folder)),
+      ]);
     }),
   );
 

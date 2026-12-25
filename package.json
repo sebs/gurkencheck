@@ -65,7 +65,8 @@
     "workspaceContains:**/*.feature",
     "onLanguage:feature",
     "onLanguage:cucumber",
-    "onLanguage:gherkin"
+    "onLanguage:gherkin",
+    "onStartupFinished"
   ],
   "contributes": {
     "commands": [

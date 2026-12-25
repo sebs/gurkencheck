@@ -204,3 +204,48 @@ test('the other options of the command line are settings too, each folder with i
     [path.join(two, 'b.feature')]: ['2 no-unnamed-scenarios'],
   });
 });
+
+test('a folder with no feature file has no server, and gets one with its first', async () => {
+  const root = project({'.gurkencheckrc': TRAILING, 'README.md': 'No features yet.\n'});
+  const fake = editor([root]);
+  await pause(300);
+  // Only the extension's own watch for a first feature file: a server asks for more.
+  assert.deepEqual(fake.watching(), ['**/*.feature']);
+  assert.deepEqual(fake.output, []);
+
+  const first = path.join(root, 'features', 'first.feature');
+  fs.mkdirSync(path.dirname(first));
+  fs.writeFileSync(first, 'Feature: First \n');
+  fake.onDisk('created', first);
+  await until('the findings of the first feature file', () => fake.findings()[first]?.length === 1);
+  // The server asks for its files to be watched once it has gone over them.
+  await until('the watchers of the server', () => fake.watching().length > 1);
+  assert.deepEqual(fake.errors, []);
+});
+
+test('opening a feature file starts the server of its folder too', async () => {
+  const root = project({'.gurkencheckrc': TRAILING});
+  const fake = editor([root]);
+  await pause(100);
+  // Written with nobody watching, and opened.
+  const file = path.join(root, 'new.feature');
+  fs.writeFileSync(file, 'Feature: New\n');
+  const document = fake.open(file);
+  fake.change(document, 'Feature: New \n');
+  await until('the unsaved text to be checked', () => fake.findings()[file]?.length === 1);
+});
+
+test('a folder opened later is given a server if it has feature files, and not otherwise', async () => {
+  const empty = project({'notes.txt': 'nothing to check\n'});
+  const full = project({'.gurkencheckrc': TRAILING, 'a.feature': 'Feature: A \n'});
+  const fake = editor([empty]);
+  fake.addFolder(full);
+  await until('the findings of the folder added', () => fake.findings()[path.join(full, 'a.feature')]?.length === 1);
+  // One server, for the one folder with feature files: it asks for its
+  // files to be watched once it has gone over them, and nobody else does.
+  const servers = (): number =>
+    fake.watching().filter((pattern) => typeof pattern !== 'string' && pattern.pattern === '**/*.feature').length;
+  await until('the watchers of the server', () => servers() === 1);
+  await pause(200);
+  assert.equal(servers(), 1);
+});

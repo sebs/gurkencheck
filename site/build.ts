@@ -500,7 +500,9 @@ another one that is open too is checked with its own configuration.
 <em>gurkencheck: Restart the language server</em>, from the command palette, picks up a
 change to a custom rule. The extension checks files ending in <code>.feature</code> whatever
 language mode they are in, so it works next to the Cucumber extension or any Gherkin syntax
-highlighter. A server that cannot start, or stops while it is running, is said in a message
+highlighter. A folder's server is started with the first feature file in it &mdash; one that
+is there when the folder is opened, or one created later &mdash; so a project with none costs
+nothing. A server that cannot start, or stops while it is running, is said in a message
 that offers to restart it and to show the <em>gurkencheck</em> channel of the Output panel,
 where the reason is.</p>
 <p>What the command line takes as options, the extension takes as settings, for the workspace
