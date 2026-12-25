@@ -179,6 +179,12 @@ export class Connection {
   #isClosed = false;
   /** Where to say that something arrived that could not be made sense of. */
   onProblem: (message: string) => void = () => {};
+  /**
+   * Asked before a message is handled, for an end that takes some messages
+   * only at some times: it throws a ResponseError to refuse a request, and
+   * returns false to drop a notification.
+   */
+  gate: (method: string, isRequest: boolean) => boolean = () => true;
 
   constructor(input: Readable, output: Writable) {
     this.#output = output;
@@ -289,6 +295,9 @@ export class Connection {
       return;
     }
     try {
+      if (!this.gate(method, false)) {
+        return;
+      }
       handler(params);
     } catch (thrown) {
       this.onProblem(`Handling "${method}" failed: ${thrown instanceof Error ? (thrown.stack ?? thrown.message) : String(thrown)}`);
@@ -296,6 +305,13 @@ export class Connection {
   }
 
   async #handleRequest(id: Id, method: string, params: unknown): Promise<void> {
+    try {
+      this.gate(method, true);
+    } catch (thrown) {
+      const code = thrown instanceof ResponseError ? thrown.code : ErrorCodes.InternalError;
+      this.#send({jsonrpc: '2.0', id, error: {code, message: thrown instanceof Error ? thrown.message : String(thrown)}});
+      return;
+    }
     const handler = this.#requests.get(method);
     if (handler === undefined) {
       this.#send({

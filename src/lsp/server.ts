@@ -167,6 +167,8 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
   let rootAsNamed = root;
   /** The URI each file's findings were last sent under. */
   const publishedAs = new Map<string, string>();
+  /** True once `initialize` has been asked for, and once it was answered. */
+  let initializing = false;
   let initialized = false;
   let shuttingDown = false;
   let watchers: {dynamic: boolean; relative: boolean} = {dynamic: false, relative: false};
@@ -204,6 +206,10 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
 
   /** Sends a file's findings, or none, to the editor. */
   const publish = (file: string, errors: readonly RuleError[], lines: readonly string[] | undefined): void => {
+    // A run that was going when `shutdown` came has nobody left to tell.
+    if (shuttingDown) {
+      return;
+    }
     const uri = uriOf(file);
     const isDocumentedHere = (rule: string): boolean => isDocumented(rule, rules);
     const text = lines ?? (errors.length > 0 ? readLines(file) : []);
@@ -440,13 +446,31 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
     return list;
   };
 
-  const ready = (): void => {
-    if (!initialized) {
-      throw new ResponseError(ErrorCodes.ServerNotInitialized, 'The server has not been initialized');
+  // The order the protocol gives a session: nothing before `initialize`,
+  // `initialize` once, and after `shutdown` only `exit`. Only the quick
+  // fixes used to ask whether the server had been initialized; a second
+  // `initialize` moved it to another folder, and after `shutdown` it went
+  // on answering and publishing as if nothing had been said.
+  connection.gate = (method, isRequest) => {
+    if (method === 'exit') {
+      return true;
     }
+    if (shuttingDown) {
+      if (isRequest) throw new ResponseError(ErrorCodes.InvalidRequest, 'The server is shutting down');
+      return false;
+    }
+    if (!initialized && method !== 'initialize') {
+      if (isRequest) throw new ResponseError(ErrorCodes.ServerNotInitialized, 'The server has not been initialized');
+      return false;
+    }
+    return true;
   };
 
   connection.onRequest('initialize', async (raw) => {
+    if (initializing) {
+      throw new ResponseError(ErrorCodes.InvalidRequest, 'The server has been initialized already');
+    }
+    initializing = true;
     const params = (raw ?? {}) as InitializeParams;
     const folder =
       params.workspaceFolders?.[0]?.uri ?? params.rootUri ?? (params.rootPath ? pathToFileURL(params.rootPath).href : undefined);
@@ -550,7 +574,6 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
   });
 
   connection.onRequest('textDocument/codeAction', (raw): CodeAction[] => {
-    ready();
     const params = raw as CodeActionParams;
     const only = params.context.only;
     if (only !== undefined && !only.some((kind) => kind === 'quickfix' || 'quickfix'.startsWith(`${kind}.`) || kind === '')) {

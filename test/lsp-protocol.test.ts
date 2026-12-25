@@ -185,3 +185,63 @@ test('a server that was sent a bad frame still answers, and still exits when tol
   assert.equal(await session.exit, 0);
   assert.ok(session.told.some(([method, params]) => method === 'window/logMessage' && /not JSON|Passed over/u.test((params as {message: string}).message)));
 });
+
+/** The error a request is refused with, as `code`. */
+async function refusal(request: Promise<unknown>): Promise<number | undefined> {
+  try {
+    await request;
+    return undefined;
+  } catch (thrown) {
+    return (thrown as {code?: number}).code;
+  }
+}
+
+test('before initialize every request is refused as such, and notifications are dropped', async () => {
+  const root = project({'.gurkencheckrc': '{"no-trailing-spaces": "on"}', 'a.feature': 'Feature: A \n'});
+  const session = served(root);
+  assert.equal(await refusal(session.client.request('shutdown')), -32002);
+  assert.equal(await refusal(session.client.request('textDocument/codeAction', {})), -32002);
+  assert.equal(await refusal(session.client.request('no/such/method')), -32002);
+  session.client.notify('initialized', {});
+  session.client.notify('textDocument/didOpen', {
+    textDocument: {uri: pathToFileURL(path.join(root, 'a.feature')).href, version: 1, text: 'Feature: A \n'},
+  });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(session.told, []);
+
+  // And the session can still begin, as if nothing had been said.
+  await session.client.request('initialize', {rootUri: pathToFileURL(root).href, capabilities: {}});
+  session.client.notify('exit');
+  assert.equal(await session.exit, 1);
+});
+
+test('a second initialize is refused, and the server stays in its folder', async () => {
+  const root = project({'.gurkencheckrc': '{"no-trailing-spaces": "on"}', 'a.feature': 'Feature: A \n'});
+  const elsewhere = project({'b.feature': 'Feature: B\n'});
+  const session = await started(root);
+  assert.equal(await refusal(session.client.request('initialize', {rootUri: pathToFileURL(elsewhere).href, capabilities: {}})), -32600);
+  assert.equal(process.cwd(), root);
+  assert.equal(await session.client.request('shutdown'), null);
+  session.client.notify('exit');
+  assert.equal(await session.exit, 0);
+});
+
+test('after shutdown requests are refused, and nothing more is published', async () => {
+  const root = project({'.gurkencheckrc': '{"no-trailing-spaces": "on"}', 'a.feature': 'Feature: A \n'});
+  const session = await started(root);
+  const uri = pathToFileURL(path.join(root, 'a.feature')).href;
+  session.client.notify('textDocument/didOpen', {textDocument: {uri, version: 1, text: 'Feature: A \n'}});
+  assert.equal(await session.client.request('shutdown'), null);
+  const before = session.told.length;
+
+  assert.equal(await refusal(session.client.request('shutdown')), -32600);
+  assert.equal(await refusal(session.client.request('textDocument/codeAction', {})), -32600);
+  assert.equal(await refusal(session.client.request('initialize', {})), -32600);
+  session.client.notify('textDocument/didChange', {textDocument: {uri, version: 2}, contentChanges: [{text: 'Feature: A  \n'}]});
+  session.client.notify('textDocument/didSave', {textDocument: {uri}});
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(session.told.length, before);
+
+  session.client.notify('exit');
+  assert.equal(await session.exit, 0);
+});

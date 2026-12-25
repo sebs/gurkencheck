@@ -78,6 +78,13 @@ class FolderServer {
   readonly #diagnostics: vscode.DiagnosticCollection;
   #child: ChildProcessWithoutNullStreams | undefined;
   #connection: Connection | undefined;
+  /**
+   * The connection once the server has answered `initialize`. Until then
+   * the protocol allows it to be sent nothing else, and a server that
+   * keeps to that drops what it is sent: a document opened in that moment
+   * was one the server never heard of.
+   */
+  #session: Connection | undefined;
   /** The documents the server has been told are open. */
   readonly #open = new Set<string>();
   /** The files the server has shown findings for, to clear when it stops. */
@@ -225,6 +232,7 @@ class FolderServer {
       return;
     }
     connection.notify('initialized', {});
+    this.#session = connection;
     for (const document of this.#api.workspace.textDocuments) {
       this.open(document);
     }
@@ -262,28 +270,28 @@ class FolderServer {
     for (const uri of [...this.#open]) {
       if (!this.#mine(this.#api.Uri.parse(uri))) {
         this.#open.delete(uri);
-        this.#connection?.notify('textDocument/didClose', {textDocument: {uri}});
+        this.#session?.notify('textDocument/didClose', {textDocument: {uri}});
       }
     }
     for (const document of this.#api.workspace.textDocuments) {
       this.open(document);
     }
-    this.#connection?.notify('workspace/didChangeWatchedFiles', {changes: []});
+    this.#session?.notify('workspace/didChangeWatchedFiles', {changes: []});
   }
 
   open(document: vscode.TextDocument): void {
     const uri = document.uri.toString();
-    if (this.#connection === undefined || !this.owns(document) || this.#open.has(uri)) return;
+    if (this.#session === undefined || !this.owns(document) || this.#open.has(uri)) return;
     this.#open.add(uri);
-    this.#connection.notify('textDocument/didOpen', {
+    this.#session.notify('textDocument/didOpen', {
       textDocument: {uri, languageId: document.languageId, version: document.version, text: document.getText()},
     });
   }
 
   change(document: vscode.TextDocument): void {
     const uri = document.uri.toString();
-    if (this.#connection === undefined || !this.#open.has(uri)) return;
-    this.#connection.notify('textDocument/didChange', {
+    if (this.#session === undefined || !this.#open.has(uri)) return;
+    this.#session.notify('textDocument/didChange', {
       textDocument: {uri, version: document.version},
       contentChanges: [{text: document.getText()}],
     });
@@ -291,20 +299,20 @@ class FolderServer {
 
   save(document: vscode.TextDocument): void {
     const uri = document.uri.toString();
-    if (this.#connection === undefined || !this.#open.has(uri)) return;
-    this.#connection.notify('textDocument/didSave', {textDocument: {uri}});
+    if (this.#session === undefined || !this.#open.has(uri)) return;
+    this.#session.notify('textDocument/didSave', {textDocument: {uri}});
   }
 
   close(document: vscode.TextDocument): void {
     const uri = document.uri.toString();
-    if (this.#connection === undefined || !this.#open.delete(uri)) return;
-    this.#connection.notify('textDocument/didClose', {textDocument: {uri}});
+    if (this.#session === undefined || !this.#open.delete(uri)) return;
+    this.#session.notify('textDocument/didClose', {textDocument: {uri}});
   }
 
   async codeActions(document: vscode.TextDocument, range: vscode.Range, context: vscode.CodeActionContext): Promise<vscode.CodeAction[]> {
     const api = this.#api;
     const ours = context.diagnostics.filter((diagnostic) => diagnostic.source === SOURCE);
-    if (this.#connection === undefined || ours.length === 0) return [];
+    if (this.#session === undefined || ours.length === 0) return [];
     if (context.only !== undefined && !api.CodeActionKind.QuickFix.intersects(context.only)) return [];
 
     const asLsp = (diagnostic: vscode.Diagnostic): Diagnostic => ({
@@ -316,7 +324,7 @@ class FolderServer {
     });
     let answer: CodeAction[] | null;
     try {
-      answer = await this.#connection.request<CodeAction[] | null>('textDocument/codeAction', {
+      answer = await this.#session.request<CodeAction[] | null>('textDocument/codeAction', {
         textDocument: {uri: document.uri.toString()},
         range: toLspRange(range),
         context: {diagnostics: ours.map(asLsp)},
@@ -352,6 +360,7 @@ class FolderServer {
     // file of a folder that was closed may be showing what the server of
     // the folder around it found, and that is not this server's to clear.
     this.#clear();
+    this.#session = undefined;
     const child = this.#child;
     const connection = this.#connection;
     if (child !== undefined && connection !== undefined && child.exitCode === null) {
@@ -392,6 +401,7 @@ class FolderServer {
   #gone(): void {
     this.#child = undefined;
     this.#connection = undefined;
+    this.#session = undefined;
     this.#open.clear();
     this.#clear();
     for (const id of [...this.#watchers.keys()]) {
@@ -458,7 +468,7 @@ class FolderServer {
             : new api.RelativePattern(api.Uri.parse(globPattern.baseUri), globPattern.pattern);
         const watcher = api.workspace.createFileSystemWatcher(pattern);
         const tell = (type: number) => (uri: vscode.Uri) => {
-          this.#connection?.notify('workspace/didChangeWatchedFiles', {changes: [{uri: uri.toString(), type}]});
+          this.#session?.notify('workspace/didChangeWatchedFiles', {changes: [{uri: uri.toString(), type}]});
         };
         disposables.push(
           watcher,
