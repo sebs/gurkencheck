@@ -159,6 +159,20 @@ async function stop(session: Session): Promise<number> {
 
 const rulesOf = (diagnostics: Diagnostic[]): string[] => diagnostics.map((diagnostic) => diagnostic.code).sort();
 
+/** Waits until a check passes, for up to three seconds, and fails with what it last said. */
+async function eventually(check: () => void): Promise<void> {
+  const deadline = Date.now() + 3000;
+  for (;;) {
+    try {
+      check();
+      return;
+    } catch (thrown) {
+      if (Date.now() > deadline) throw thrown;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  }
+}
+
 const CLEAN = 'Feature: Clean\n\n  Scenario: Works\n    Given a thing\n    When it runs\n    Then it works\n';
 
 test('the framing survives messages split anywhere, a character included', async () => {
@@ -324,10 +338,11 @@ test('a folder named through a link gets its findings under the name the editor 
   fs.writeFileSync(path.join(link, 'features/a.feature'), 'Feature: A\n');
   session.client.notify('textDocument/didSave', {textDocument: {uri}});
   session.client.notify('textDocument/didClose', {textDocument: {uri}});
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  await eventually(() => {
+    const last = new Map(session.sent.map((params) => [params.uri, params.diagnostics.length]));
+    assert.deepEqual([...last], [[uri, 0], [uriOf(link, 'features/b.feature'), 1]]);
+  });
   assert.deepEqual(session.sent.filter((params) => !params.uri.startsWith(below)), []);
-  const last = new Map(session.sent.map((params) => [params.uri, params.diagnostics.length]));
-  assert.deepEqual([...last], [[uri, 0], [uriOf(link, 'features/b.feature'), 1]]);
   assert.equal(await stop(session), 0);
 });
 
@@ -339,17 +354,14 @@ test('a file opened under another spelling of its name leaves nothing behind und
 
   // The same file, as another client might spell it.
   const spelt = plain.replace('file:///', 'file://localhost/');
+  // What each spelling shows now: the count last sent under it.
+  const shows = (): [string, number][] => [...new Map(session.sent.map((params) => [params.uri, params.diagnostics.length]))];
   session.client.notify('textDocument/didOpen', {textDocument: {uri: spelt, version: 1, text: 'Feature: A \n'}});
-  await session.diagnostics(spelt, (d) => d.length === 1);
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  const last = new Map(session.sent.map((params) => [params.uri, params.diagnostics.length]));
-  assert.deepEqual([...last], [[plain, 0], [spelt, 1]]);
+  await eventually(() => assert.deepEqual(shows(), [[plain, 0], [spelt, 1]]));
 
   // Closed again: back under the first, and gone from the second.
   session.client.notify('textDocument/didClose', {textDocument: {uri: spelt}});
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  const after = new Map(session.sent.map((params) => [params.uri, params.diagnostics.length]));
-  assert.deepEqual([...after], [[plain, 1], [spelt, 0]]);
+  await eventually(() => assert.deepEqual(shows(), [[plain, 1], [spelt, 0]]));
   assert.equal(await stop(session), 0);
 });
 
@@ -456,26 +468,28 @@ test('a run over the workspace says only what changed', async () => {
     'c.feature': 'Feature: C\n',
   });
   const session = await start(root);
-  const settled = async (): Promise<[string, number][]> => {
+  // What was published since the last look: once what is expected has come, and a moment after it.
+  const settled = async (expected: number): Promise<[string, number][]> => {
+    await eventually(() => assert.ok(session.sent.length >= expected));
     await new Promise((resolve) => setTimeout(resolve, 100));
     return session.sent.splice(0).map((params) => [path.basename(new URL(params.uri).pathname), params.diagnostics.length]);
   };
   // Nothing for the two files with nothing to say.
-  assert.deepEqual(await settled(), [['a.feature', 1]]);
+  assert.deepEqual(await settled(1), [['a.feature', 1]]);
 
   // A save that changes nothing: nothing.
   session.client.notify('textDocument/didSave', {textDocument: {uri: uriOf(root, 'a.feature')}});
-  assert.deepEqual(await settled(), []);
+  assert.deepEqual(await settled(0), []);
 
   // One file changed on disk: that file.
   fs.writeFileSync(path.join(root, 'b.feature'), 'Feature: B \n');
   session.client.notify('workspace/didChangeWatchedFiles', {changes: [{uri: uriOf(root, 'b.feature'), type: 2}]});
-  assert.deepEqual(await settled(), [['b.feature', 1]]);
+  assert.deepEqual(await settled(1), [['b.feature', 1]]);
 
   // And put right again: that it is.
   fs.writeFileSync(path.join(root, 'b.feature'), 'Feature: B\n');
   session.client.notify('workspace/didChangeWatchedFiles', {changes: [{uri: uriOf(root, 'b.feature'), type: 2}]});
-  assert.deepEqual(await settled(), [['b.feature', 0]]);
+  assert.deepEqual(await settled(1), [['b.feature', 0]]);
   assert.equal(await stop(session), 0);
 });
 
@@ -498,8 +512,7 @@ test('a file the configuration comes to extend later is watched from then on', a
   fs.writeFileSync(path.join(root, '.gurkencheckrc'), '{"extends": "./team/base.json", "no-trailing-spaces": "on"}');
   session.client.notify('workspace/didChangeWatchedFiles', {changes: [{uri: uriOf(root, '.gurkencheckrc'), type: 2}]});
   await session.diagnostics(uriOf(root, 'a.feature'), (d) => d.length === 2);
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.equal(session.registered.length, 2);
+  await eventually(() => assert.equal(session.registered.length, 2));
   assert.equal(watchesBase(session.registered[1]!), true);
   assert.deepEqual(session.unregistered, ['gurkencheck-watched-files']);
 
@@ -520,10 +533,11 @@ test('a client that takes no patterns outside the folder is asked for none', asy
 test('several errors in the configuration are told apart in the one message', async () => {
   const root = project({'.gurkencheckrc': '{"no-such-rule": "on", "nor-this-one": "on"}', 'a.feature': 'Feature: A \n'});
   const session = await start(root);
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.deepEqual(
-    session.messages.map((shown) => shown.message),
-    ['gurkencheck: Error(s) in configuration file ".gurkencheckrc": Rule "no-such-rule" does not exist; Rule "nor-this-one" does not exist'],
+  await eventually(() =>
+    assert.deepEqual(
+      session.messages.map((shown) => shown.message),
+      ['gurkencheck: Error(s) in configuration file ".gurkencheckrc": Rule "no-such-rule" does not exist; Rule "nor-this-one" does not exist'],
+    ),
   );
   assert.equal(await stop(session), 0);
 });
