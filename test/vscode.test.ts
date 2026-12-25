@@ -330,3 +330,16 @@ test('a window opened for one feature file, with no folder, says the same', asyn
   assert.deepEqual(fake.output, [`"${lone}" is in no folder of the workspace, so it is not checked: open the folder it is in.\n`]);
   assert.deepEqual(fake.findings(), {});
 });
+
+test('a folder closed and opened again shows its findings again', async () => {
+  const kept = project({'.gurkencheckrc': TRAILING, 'a.feature': 'Feature: A \n'});
+  const other = project({'x.feature': 'Feature: X\n\n  Scenario:\n    Given x\n'});
+  const x = path.join(other, 'x.feature');
+  const fake = editor([kept, other]);
+  await until('the findings of both folders', () => Object.keys(fake.findings()).length === 2);
+
+  fake.removeFolder(other);
+  await until('the findings of the closed folder to go', () => fake.findings()[x] === undefined);
+  fake.addFolder(other);
+  await until('the findings of the folder opened again', () => fake.findings()[x]?.length === 1);
+});
