@@ -51,9 +51,15 @@ interface Session {
   published: Map<string, PublishDiagnosticsParams>;
   /** Everything published, in order and under the URI it was sent with. */
   sent: PublishDiagnosticsParams[];
+  /** What the server asked to have watched, as it asked. */
+  watched: Promise<(string | {baseUri: string; pattern: string})[]>;
 }
 
-async function start(root: string, options: ServerOptions = {}): Promise<Session> {
+async function start(
+  root: string,
+  options: ServerOptions = {},
+  watching: object = {dynamicRegistration: true},
+): Promise<Session> {
   const toServer = new PassThrough();
   const toClient = new PassThrough();
   const server = new Connection(toServer, toClient);
@@ -86,12 +92,20 @@ async function start(root: string, options: ServerOptions = {}): Promise<Session
     }
   });
   client.onNotification('window/showMessage', (raw) => messages.push(raw as {type: number; message: string}));
-  client.onRequest('client/registerCapability', () => null);
+  let registered: (watchers: (string | {baseUri: string; pattern: string})[]) => void = () => undefined;
+  const watched = new Promise<(string | {baseUri: string; pattern: string})[]>((resolve) => {
+    registered = resolve;
+  });
+  client.onRequest('client/registerCapability', (raw) => {
+    const {registrations} = raw as {registrations: {registerOptions: {watchers: {globPattern: string | {baseUri: string; pattern: string}}[]}}[]};
+    registered(registrations.flatMap((registration) => registration.registerOptions.watchers.map((watcher) => watcher.globPattern)));
+    return null;
+  });
 
   const exit = serve(server, {settleMs: 5, ...options});
   const result = (await client.request('initialize', {
     rootUri: pathToFileURL(root).href,
-    capabilities: {workspace: {didChangeWatchedFiles: {dynamicRegistration: true}}},
+    capabilities: {workspace: {didChangeWatchedFiles: watching}},
   })) as {capabilities: {textDocumentSync: {change: number}}};
   assert.equal(result.capabilities.textDocumentSync.change, 1);
   client.notify('initialized', {});
@@ -102,6 +116,7 @@ async function start(root: string, options: ServerOptions = {}): Promise<Session
     messages,
     published,
     sent,
+    watched,
     diagnostics(uri, until = () => true) {
       const key = real(uri);
       const last = published.get(key);
@@ -340,6 +355,47 @@ test('a broken configuration is said, once, and nothing is checked', async () =>
   fs.writeFileSync(path.join(root, '.gurkencheckrc'), '{"no-trailing-spaces": "on"}');
   session.client.notify('workspace/didChangeWatchedFiles', {changes: [{uri: uriOf(root, '.gurkencheckrc'), type: 2}]});
   await session.diagnostics(uriOf(root, 'a.feature'), (d) => d.length === 1);
+  assert.equal(await stop(session), 0);
+});
+
+test('the configuration and the ignore file are watched in the folders above the workspace folder too', async () => {
+  const repository = fs.realpathSync.native(
+    project({
+      '.gurkencheckrc': '{"no-trailing-spaces": "on"}',
+      'shared/base.json': '{}',
+      'packages/app/features/a.feature': 'Feature: A \n\n  Scenario:\n    Given x\n',
+    }),
+  );
+  const root = path.join(repository, 'packages', 'app');
+  const session = await start(root, {}, {dynamicRegistration: true, relativePatternSupport: true});
+  const uri = uriOf(root, 'features/a.feature');
+  assert.deepEqual(rulesOf(await session.diagnostics(uri, (d) => d.length > 0)), ['no-trailing-spaces']);
+
+  const watched = await session.watched;
+  assert.deepEqual(watched.slice(0, 3), ['**/*.feature', '**/.gurkencheckrc', '**/.gurkencheckignore']);
+  const above = watched.slice(3) as {baseUri: string; pattern: string}[];
+  for (const directory of [path.join(repository, 'packages'), repository, path.dirname(repository), path.parse(repository).root]) {
+    for (const pattern of ['.gurkencheckrc', '.gurkencheckignore']) {
+      assert.ok(
+        above.some((watcher) => watcher.baseUri === pathToFileURL(directory).href && watcher.pattern === pattern),
+        `${pattern} in ${directory}`,
+      );
+    }
+  }
+  // Each asked for once, the configuration in use included.
+  assert.equal(new Set(above.map((watcher) => `${watcher.baseUri}/${watcher.pattern}`)).size, above.length);
+
+  // The change itself, as an editor watching there reports it.
+  fs.writeFileSync(path.join(repository, '.gurkencheckrc'), '{"no-trailing-spaces": "on", "no-unnamed-scenarios": "on"}');
+  session.client.notify('workspace/didChangeWatchedFiles', {changes: [{uri: uriOf(repository, '.gurkencheckrc'), type: 2}]});
+  assert.deepEqual(rulesOf(await session.diagnostics(uri, (d) => d.length === 2)), ['no-trailing-spaces', 'no-unnamed-scenarios']);
+  assert.equal(await stop(session), 0);
+});
+
+test('a client that takes no patterns outside the folder is asked for none', async () => {
+  const root = project({'.gurkencheckrc': '{}', 'a.feature': CLEAN});
+  const session = await start(root);
+  assert.deepEqual(await session.watched, ['**/*.feature', '**/.gurkencheckrc', '**/.gurkencheckignore']);
   assert.equal(await stop(session), 0);
 });
 

@@ -27,8 +27,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
-import {readConfiguration} from '../config-parser.ts';
-import {findFeatureFiles} from '../feature-finder.ts';
+import {DEFAULT_CONFIG_FILE_NAME, readConfiguration} from '../config-parser.ts';
+import {DEFAULT_IGNORE_FILE_NAME, findFeatureFiles} from '../feature-finder.ts';
 import {isDocumented} from '../formatters/sarif.ts';
 import {isKnownLanguage, unknownLanguageMessage} from '../gherkin/dialects.ts';
 import {toLines} from '../gherkin/parse.ts';
@@ -408,15 +408,33 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
   const watchersFor = (): FileSystemWatcher[] => {
     const list: FileSystemWatcher[] = [
       {globPattern: '**/*.feature'},
-      {globPattern: '**/.gurkencheckrc'},
-      {globPattern: '**/.gurkencheckignore'},
+      {globPattern: `**/${DEFAULT_CONFIG_FILE_NAME}`},
+      {globPattern: `**/${DEFAULT_IGNORE_FILE_NAME}`},
     ];
     if (watchers.relative) {
+      const watched = new Set<string>();
+      const watch = (directory: string, name: string): void => {
+        const key = path.join(directory, name);
+        if (watched.has(key)) return;
+        watched.add(key);
+        list.push({globPattern: {baseUri: pathToFileURL(directory).href, pattern: name}});
+      };
+      // The nearest configuration and ignore file are used, and the nearest
+      // may be in a folder above this one - a workspace folder is often a
+      // part of a repository - where the patterns above, which the editor
+      // reads from the workspace folder, do not reach. Every folder on the
+      // way up is watched for the two, so that one appearing there, nearer
+      // than the one in use, is seen as well.
+      for (let directory = path.dirname(root); ; directory = path.dirname(directory)) {
+        watch(directory, DEFAULT_CONFIG_FILE_NAME);
+        watch(directory, DEFAULT_IGNORE_FILE_NAME);
+        if (path.dirname(directory) === directory) break;
+      }
       // A file the configuration extends may be called anything, anywhere.
       for (const file of settings?.files ?? []) {
         const absolute = path.resolve(file);
-        if (path.basename(absolute) === '.gurkencheckrc') continue;
-        list.push({globPattern: {baseUri: pathToFileURL(path.dirname(absolute)).href, pattern: path.basename(absolute)}});
+        if (path.basename(absolute) === DEFAULT_CONFIG_FILE_NAME && isInside(root, absolute)) continue;
+        watch(path.dirname(absolute), path.basename(absolute));
       }
     }
     return list;
