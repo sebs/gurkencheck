@@ -277,6 +277,10 @@ language server**, from the command palette, picks up a change to a custom rule.
 The extension checks files ending in `.feature` whatever language mode they are in, so it
 works next to the Cucumber extension or any Gherkin syntax highlighter.
 
+A server that cannot start, or stops while it is running, is said in a message that offers
+to restart it and to show the **gurkencheck** channel of the Output panel, where the reason
+is.
+
 ### Other editors
 
 Start `gurkencheck lsp --stdio` from the project. It takes the command line's `--config`,

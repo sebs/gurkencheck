@@ -498,7 +498,9 @@ runs on the one VS Code ships with. VS Code starts one server per workspace fold
 <em>gurkencheck: Restart the language server</em>, from the command palette, picks up a
 change to a custom rule. The extension checks files ending in <code>.feature</code> whatever
 language mode they are in, so it works next to the Cucumber extension or any Gherkin syntax
-highlighter.</p>
+highlighter. A server that cannot start, or stops while it is running, is said in a message
+that offers to restart it and to show the <em>gurkencheck</em> channel of the Output panel,
+where the reason is.</p>
 <p><strong>Other editors.</strong> Start <code>gurkencheck lsp --stdio</code> from the
 project. It takes the command line's <code>--config</code>, <code>--ignore</code>,
 <code>--rulesdir</code> and <code>--language</code>. In Neovim 0.11 or later:</p>

@@ -34,6 +34,10 @@ const SERVER = path.join(path.dirname(here), '..', `main${path.extname(here)}`);
 /** How long a server is given to shut down before it is stopped outright. */
 const SHUTDOWN_MS = 2000;
 
+/** The buttons on the message that a server is not running. */
+const RESTART = 'Restart';
+const SHOW_OUTPUT = 'Show Output';
+
 const SOURCE = 'gurkencheck';
 
 function isFeatureFile(document: vscode.TextDocument): boolean {
@@ -65,18 +69,54 @@ class FolderServer {
   /** The files the server has shown findings for, to clear when it stops. */
   readonly #published = new Set<string>();
   readonly #watchers = new Map<string, vscode.Disposable[]>();
+  readonly #server: string;
   #stopping = false;
+  /** True once the user was told that this start of the server failed. */
+  #told = false;
 
-  constructor(api: Vscode, folder: vscode.WorkspaceFolder, output: vscode.OutputChannel, diagnostics: vscode.DiagnosticCollection) {
+  constructor(
+    api: Vscode,
+    folder: vscode.WorkspaceFolder,
+    output: vscode.OutputChannel,
+    diagnostics: vscode.DiagnosticCollection,
+    server: string,
+  ) {
     this.#api = api;
     this.#folder = folder;
     this.#output = output;
     this.#diagnostics = diagnostics;
+    this.#server = server;
+  }
+
+  /**
+   * Says that the server is not running. What went wrong goes to the output
+   * channel, as before - but a channel nobody has open is no way to learn
+   * that nothing is being checked, so it is said in a message as well, once
+   * for each start, with the two things there are to do about it.
+   */
+  #failed(reason: string): void {
+    this.#output.appendLine(reason);
+    if (this.#told) return;
+    this.#told = true;
+    void this.#api.window
+      .showErrorMessage(
+        `gurkencheck is not running for "${this.#folder.name}", so its feature files are not checked. The Output panel says why.`,
+        RESTART,
+        SHOW_OUTPUT,
+      )
+      .then((choice) => {
+        if (choice === RESTART) {
+          void this.restart();
+        } else if (choice === SHOW_OUTPUT) {
+          this.#output.show(true);
+        }
+      });
   }
 
   async start(): Promise<void> {
     this.#stopping = false;
-    const child = spawn(process.execPath, [SERVER, 'lsp', '--stdio'], {
+    this.#told = false;
+    const child = spawn(process.execPath, [this.#server, 'lsp', '--stdio'], {
       cwd: this.#folder.uri.fsPath,
       // VS Code's own executable, run as plain Node.
       env: {...process.env, ELECTRON_RUN_AS_NODE: '1'},
@@ -86,14 +126,14 @@ class FolderServer {
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (text: string) => this.#output.append(text));
     child.on('error', (thrown) => {
-      this.#output.appendLine(`Could not start the server for "${this.#folder.name}": ${thrown.message}`);
+      this.#failed(`Could not start the server for "${this.#folder.name}": ${thrown.message}`);
     });
     child.on('exit', (code, signal) => {
       if (this.#child === child) {
         this.#gone();
       }
       if (!this.#stopping) {
-        this.#output.appendLine(
+        this.#failed(
           `The server for "${this.#folder.name}" stopped (${signal ?? `exit code ${code}`}). Run "gurkencheck: Restart the language server" to start it again.`,
         );
       }
@@ -144,9 +184,11 @@ class FolderServer {
         },
       });
     } catch (thrown) {
-      this.#output.appendLine(
-        `The server for "${this.#folder.name}" did not start: ${thrown instanceof Error ? thrown.message : String(thrown)}`,
-      );
+      if (!this.#stopping) {
+        this.#failed(
+          `The server for "${this.#folder.name}" did not start: ${thrown instanceof Error ? thrown.message : String(thrown)}`,
+        );
+      }
       return;
     }
     connection.notify('initialized', {});
@@ -351,8 +393,14 @@ export interface Client {
   deactivate(): Promise<void>;
 }
 
+/** What a test may put in the place of what the extension ships with. */
+export interface ClientOptions {
+  /** The module run as the server, in place of the package's command line. */
+  server?: string;
+}
+
 /** Starts the extension: a server for every folder in the workspace. */
-export function activate(api: Vscode, context: vscode.ExtensionContext): Client {
+export function activate(api: Vscode, context: vscode.ExtensionContext, options: ClientOptions = {}): Client {
   const output = api.window.createOutputChannel('gurkencheck');
   const diagnostics = api.languages.createDiagnosticCollection(SOURCE);
   const servers = new Map<string, FolderServer>();
@@ -360,7 +408,7 @@ export function activate(api: Vscode, context: vscode.ExtensionContext): Client 
   const startFor = (folder: vscode.WorkspaceFolder): void => {
     const key = folder.uri.toString();
     if (folder.uri.scheme !== 'file' || servers.has(key)) return;
-    const server = new FolderServer(api, folder, output, diagnostics);
+    const server = new FolderServer(api, folder, output, diagnostics, options.server ?? SERVER);
     servers.set(key, server);
     void server.start();
   };

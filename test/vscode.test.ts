@@ -1,0 +1,109 @@
+/**
+ * The VS Code extension's client, run as the editor runs it - against a
+ * real server, in a folder on disk - with a stand-in for the editor itself.
+ */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {afterEach, test} from 'node:test';
+import {fileURLToPath} from 'node:url';
+import {activate} from '../src/vscode/client.ts';
+import type {Client, ClientOptions} from '../src/vscode/client.ts';
+import {fakeVscode} from './vscode/fake-vscode.ts';
+import type {FakeVscode} from './vscode/fake-vscode.ts';
+
+const FIXTURES = fileURLToPath(new URL('./vscode/', import.meta.url));
+const running: Client[] = [];
+const projects: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(running.splice(0).map((client) => client.deactivate()));
+  for (const project of projects.splice(0)) {
+    fs.rmSync(project, {recursive: true, force: true});
+  }
+});
+
+/** A folder on disk: file name to content. Named by where it really is. */
+function project(files: Record<string, string>): string {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'gurkencheck-vscode-')));
+  projects.push(root);
+  for (const [name, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(root, name)), {recursive: true});
+    fs.writeFileSync(path.join(root, name), content);
+  }
+  return root;
+}
+
+/** The extension, started in an editor that has these folders open. */
+function editor(folders: readonly string[], options?: ClientOptions): FakeVscode {
+  const fake = fakeVscode(folders);
+  running.push(activate(fake.api, fake.context, options));
+  return fake;
+}
+
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function until(what: string, holds: () => boolean, ms = 5000): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!holds()) {
+    if (Date.now() > deadline) {
+      throw new Error(`Waited ${ms} ms for ${what}`);
+    }
+    await pause(10);
+  }
+}
+
+const TRAILING = '{"no-trailing-spaces": "on"}';
+
+test('the findings of a folder are shown, files nobody opened included, and nothing is said when it stops', async () => {
+  const root = project({'.gurkencheckrc': TRAILING, 'features/a.feature': 'Feature: A \n'});
+  const fake = editor([root]);
+  await until('the findings', () => Object.keys(fake.findings()).length === 1);
+  assert.deepEqual(fake.findings(), {[path.join(root, 'features/a.feature')]: ['0 no-trailing-spaces']});
+
+  await running.pop()!.deactivate();
+  assert.deepEqual(fake.errors, []);
+});
+
+test('a server that cannot start is said in a message, once, naming the folder', async () => {
+  const root = project({'a.feature': 'Feature: A \n'});
+  const fake = editor([root], {server: path.join(FIXTURES, 'dies-at-once.mjs')});
+  await until('the message', () => fake.errors.length === 1);
+  await until('both reasons in the output', () => /did not start[\s\S]*stopped \(exit code 1\)|stopped \(exit code 1\)[\s\S]*did not start/u.test(fake.output.join('')));
+  // Two things went wrong - no answer, then the exit - and one message says so.
+  assert.equal(fake.errors.length, 1);
+  assert.equal(
+    fake.errors[0]!.message,
+    `gurkencheck is not running for "${path.basename(root)}", so its feature files are not checked. The Output panel says why.`,
+  );
+  assert.deepEqual(fake.errors[0]!.items, ['Restart', 'Show Output']);
+  assert.match(fake.output.join(''), /Cannot find package '@cucumber\/gherkin'/u);
+
+  fake.errors[0]!.choose('Show Output');
+  await until('the output channel to be shown', () => fake.revealed === 1);
+});
+
+test('Restart on that message starts the server again, and a second failure is said again', async () => {
+  const root = project({'a.feature': 'Feature: A \n'});
+  const fake = editor([root], {server: path.join(FIXTURES, 'dies-at-once.mjs')});
+  await until('the message', () => fake.errors.length === 1);
+  fake.errors[0]!.choose('Restart');
+  await until('the message of the second start', () => fake.errors.length === 2);
+});
+
+test('a server that dies while running is said, and Restart brings the findings back', async () => {
+  const root = project({'.gurkencheckrc': TRAILING, 'a.feature': 'Feature: A \n'});
+  const fake = editor([root], {server: path.join(FIXTURES, 'dies-on-demand.mjs')});
+  await until('the findings', () => Object.keys(fake.findings()).length === 1);
+
+  fs.writeFileSync(path.join(root, 'die'), '');
+  await until('the message', () => fake.errors.length === 1);
+  assert.deepEqual(fake.findings(), {});
+  assert.match(fake.output.join(''), /The server for ".*" stopped \(exit code 7\)/u);
+
+  fs.rmSync(path.join(root, 'die'));
+  fake.errors[0]!.choose('Restart');
+  await until('the findings to come back', () => Object.keys(fake.findings()).length === 1);
+  assert.equal(fake.errors.length, 1);
+});
