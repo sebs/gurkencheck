@@ -74,7 +74,48 @@
         "title": "Restart the language server",
         "category": "gurkencheck"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "gurkencheck",
+      "properties": {
+        "gurkencheck.config": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "markdownDescription": "The configuration file to use in place of the nearest `.gurkencheckrc`, as `--config` does on the command line. A relative path is read from the workspace folder."
+        },
+        "gurkencheck.rulesdir": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "markdownDescription": "Directories of custom rules, as `--rulesdir` on the command line. A relative path is read from the workspace folder."
+        },
+        "gurkencheck.ignore": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "markdownDescription": "Globs to skip, in place of the nearest `.gurkencheckignore`, as `--ignore` does on the command line."
+        },
+        "gurkencheck.language": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "markdownDescription": "The dialect of feature files with no `# language:` header, as `--language` on the command line."
+        }
+      }
+    }
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "gurkencheck runs the custom rules and the shared configurations a workspace names."
+    }
   },
   "dependencies": {
     "@cucumber/gherkin": "^43.1.2",

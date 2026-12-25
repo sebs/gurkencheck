@@ -149,3 +149,58 @@ test('a folder inside another open folder is checked by its own server only', as
   assert.deepEqual(fake.findings()[i], ['2 no-unnamed-scenarios']);
   assert.deepEqual(fake.errors, []);
 });
+
+const NO_LOREM = `export default {
+  name: 'no-lorem',
+  run: (feature) => (feature?.name.includes('lorem') ? [{message: 'Placeholder text', line: feature.location.line}] : []),
+};
+`;
+
+test('a project with custom rules is checked once the folder says where they are', async () => {
+  const root = project({
+    '.gurkencheckrc': '{"no-lorem": "on", "no-trailing-spaces": "on"}',
+    'rules/no-lorem.mjs': NO_LOREM,
+    'a.feature': 'Feature: lorem ipsum \n',
+  });
+  const a = path.join(root, 'a.feature');
+  const fake = editor([root]);
+  // Without the setting, the configuration names a rule that does not exist.
+  await until('the refusal', () => fake.errors.some((shown) => /Rule "no-lorem" does not exist/u.test(shown.message)));
+  assert.deepEqual(fake.findings(), {});
+
+  // Set, the server is started again with it.
+  fake.configure({'gurkencheck.rulesdir': ['rules']}, root);
+  await until('the findings', () => fake.findings()[a]?.length === 2);
+  assert.deepEqual(fake.findings()[a]?.sort(), ['0 no-lorem', '0 no-trailing-spaces']);
+
+  // And taken away again, it is as before.
+  fake.configure({}, root);
+  await until('the findings to go', () => Object.keys(fake.findings()).length === 0);
+});
+
+test('the other options of the command line are settings too, each folder with its own', async () => {
+  const one = project({
+    '.gurkencheckrc': TRAILING,
+    'other.json': '{"no-unnamed-scenarios": "on"}',
+    'a.feature': 'Feature: A \n\n  Scenario:\n    Given x\n',
+    'legacy/old.feature': 'Feature: Old \n\n  Scenario:\n    Given x\n',
+  });
+  const two = project({
+    '.gurkencheckrc': '{"no-unnamed-scenarios": "on"}',
+    'b.feature': 'Funktionalität: B\n\n  Szenario:\n    Angenommen x\n',
+  });
+  const fake = editor([one, two]);
+  await until('the files as the folders have them', () => Object.keys(fake.findings()).length === 3);
+  assert.deepEqual(fake.findings()[path.join(one, 'legacy/old.feature')], ['0 no-trailing-spaces']);
+  // German read as English is no feature at all.
+  assert.equal(fake.findings()[path.join(two, 'b.feature')]?.[0], '0 unexpected-error');
+
+  fake.configure({'gurkencheck.config': 'other.json', 'gurkencheck.ignore': ['legacy', '-x']}, one);
+  fake.configure({'gurkencheck.language': 'de'}, two);
+  await until('the settings to be in force', () => fake.findings()[path.join(two, 'b.feature')]?.[0] === '2 no-unnamed-scenarios');
+  await until('the other configuration', () => fake.findings()[path.join(one, 'a.feature')]?.[0] === '2 no-unnamed-scenarios');
+  assert.deepEqual(fake.findings(), {
+    [path.join(one, 'a.feature')]: ['2 no-unnamed-scenarios'],
+    [path.join(two, 'b.feature')]: ['2 no-unnamed-scenarios'],
+  });
+});

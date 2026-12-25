@@ -40,6 +40,20 @@ const SHOW_OUTPUT = 'Show Output';
 
 const SOURCE = 'gurkencheck';
 
+/**
+ * The settings of a folder that are the command line's options, by the
+ * option each one is. Without them a project that needs one of the options
+ * - custom rules above all, which only `--rulesdir` names - could not be
+ * checked in the editor at all: its configuration was refused for naming a
+ * rule that does not exist.
+ */
+const SETTINGS = [
+  {setting: 'config', option: '--config'},
+  {setting: 'rulesdir', option: '--rulesdir'},
+  {setting: 'ignore', option: '--ignore'},
+  {setting: 'language', option: '--language'},
+] as const;
+
 function isFeatureFile(document: vscode.TextDocument): boolean {
   return document.uri.scheme === 'file' && document.uri.path.endsWith('.feature');
 }
@@ -113,10 +127,29 @@ class FolderServer {
       });
   }
 
+  /** The folder this server serves. */
+  get folder(): vscode.WorkspaceFolder {
+    return this.#folder;
+  }
+
+  /** The options the folder's settings give its server. */
+  #options(): string[] {
+    const settings = this.#api.workspace.getConfiguration(SOURCE, this.#folder.uri);
+    return SETTINGS.flatMap(({setting, option}) => {
+      const value = settings.get<unknown>(setting);
+      const values = Array.isArray(value) ? value : [value];
+      return values
+        .filter((entry): entry is string => typeof entry === 'string' && entry.trim() !== '')
+        // As one argument each, so that a value starting with a dash is
+        // still the option's value.
+        .map((entry) => `${option}=${entry}`);
+    });
+  }
+
   async start(): Promise<void> {
     this.#stopping = false;
     this.#told = false;
-    const child = spawn(process.execPath, [this.#server, 'lsp', '--stdio'], {
+    const child = spawn(process.execPath, [this.#server, 'lsp', '--stdio', ...this.#options()], {
       cwd: this.#folder.uri.fsPath,
       // VS Code's own executable, run as plain Node.
       env: {...process.env, ELECTRON_RUN_AS_NODE: '1'},
@@ -344,9 +377,15 @@ class FolderServer {
     this.#gone();
   }
 
-  async restart(): Promise<void> {
-    await this.stop();
-    await this.start();
+  /** One at a time: a second asked for while one is going waits its turn. */
+  #restarting: Promise<void> = Promise.resolve();
+
+  restart(): Promise<void> {
+    this.#restarting = this.#restarting.then(async () => {
+      await this.stop();
+      await this.start();
+    });
+    return this.#restarting;
   }
 
   /** Forgets the server, and clears what it showed. */
@@ -482,6 +521,12 @@ export function activate(api: Vscode, context: vscode.ExtensionContext, options:
       }
       for (const folder of added) startFor(folder);
       for (const server of servers.values()) server.foldersChanged();
+    }),
+    // The settings are the server's command line, which it reads once.
+    api.workspace.onDidChangeConfiguration((event) => {
+      for (const server of servers.values()) {
+        if (event.affectsConfiguration(SOURCE, server.folder.uri)) void server.restart();
+      }
     }),
     api.workspace.onDidOpenTextDocument((document) => serverFor(document.uri)?.open(document)),
     api.workspace.onDidChangeTextDocument(({document}) => serverFor(document.uri)?.change(document)),

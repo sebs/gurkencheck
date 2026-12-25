@@ -10,6 +10,7 @@ const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.me
   files: string[];
   main: string;
   dependencies?: Record<string, string>;
+  contributes: {configuration: {properties: Record<string, {scope: string}>}};
 };
 
 test('the VS Code extension is packed with the packages it runs on', () => {
@@ -23,4 +24,15 @@ test('the VS Code extension is packed with the packages it runs on', () => {
 
 test('the extension entry point is among the packed files', () => {
   assert.ok(manifest.files.some((entry) => manifest.main.replace(/^\.\//u, '').startsWith(`${entry}/`)));
+});
+
+test('the settings the extension reads are the ones it tells VS Code about', () => {
+  const client = fs.readFileSync(new URL('../src/vscode/client.ts', import.meta.url), 'utf8');
+  const read = [...client.matchAll(/\{setting: '(\w+)', option: '--\1'\}/gu)].map((match) => `gurkencheck.${match[1]}`);
+  assert.deepEqual(Object.keys(manifest.contributes.configuration.properties), read);
+  assert.deepEqual(read, ['gurkencheck.config', 'gurkencheck.rulesdir', 'gurkencheck.ignore', 'gurkencheck.language']);
+  // Each folder of a workspace may have its own.
+  for (const property of Object.values(manifest.contributes.configuration.properties)) {
+    assert.equal(property.scope, 'resource');
+  }
 });

@@ -283,6 +283,25 @@ A server that cannot start, or stops while it is running, is said in a message t
 to restart it and to show the **gurkencheck** channel of the Output panel, where the reason
 is.
 
+What the command line takes as options, the extension takes as settings, for the workspace
+or for one folder of it. A project with custom rules needs the first, as its configuration
+names rules that exist only once the directory is read:
+
+| Setting | Command line | What it is |
+|---|---|---|
+| `gurkencheck.rulesdir` | `--rulesdir` | Directories of custom rules, as a list |
+| `gurkencheck.config` | `--config` | The configuration file, in place of the nearest `.gurkencheckrc` |
+| `gurkencheck.ignore` | `--ignore` | Globs to skip, as a list, in place of the nearest `.gurkencheckignore` |
+| `gurkencheck.language` | `--language` | The dialect of files with no `# language:` header |
+
+```json
+{"gurkencheck.rulesdir": ["rules"]}
+```
+
+A relative path is read from the workspace folder. Changing a setting starts the folder's
+server again. As custom rules and shared configurations are code the workspace brings, the
+extension is switched off in a workspace VS Code has not been told to trust.
+
 ### Other editors
 
 Start `gurkencheck lsp --stdio` from the project. It takes the command line's `--config`,

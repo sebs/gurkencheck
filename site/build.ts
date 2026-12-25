@@ -503,6 +503,15 @@ language mode they are in, so it works next to the Cucumber extension or any Ghe
 highlighter. A server that cannot start, or stops while it is running, is said in a message
 that offers to restart it and to show the <em>gurkencheck</em> channel of the Output panel,
 where the reason is.</p>
+<p>What the command line takes as options, the extension takes as settings, for the workspace
+or for one folder of it: <code>gurkencheck.rulesdir</code> and <code>gurkencheck.ignore</code>,
+each a list, and <code>gurkencheck.config</code> and <code>gurkencheck.language</code>. A
+project with custom rules needs the first, as its configuration names rules that exist only
+once the directory is read:</p>
+${codeBlock('{"gurkencheck.rulesdir": ["rules"]}')}
+<p>A relative path is read from the workspace folder. Changing a setting starts the folder's
+server again. As custom rules and shared configurations are code the workspace brings, the
+extension is switched off in a workspace VS Code has not been told to trust.</p>
 <p><strong>Other editors.</strong> Start <code>gurkencheck lsp --stdio</code> from the
 project. It takes the command line's <code>--config</code>, <code>--ignore</code>,
 <code>--rulesdir</code> and <code>--language</code>. In Neovim 0.11 or later:</p>
