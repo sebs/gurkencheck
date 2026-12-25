@@ -197,9 +197,45 @@ class FolderServer {
     }
   }
 
+  /**
+   * True when a file is this folder's to check: when this is the innermost
+   * workspace folder holding it. A folder may be open that lies inside
+   * another one that is open too, and the outer one's server finds the
+   * inner one's files as it searches. Both then reported on them, each with
+   * its own configuration, and whichever spoke last was what the file
+   * showed. The inner folder is the nearer one, as its configuration is.
+   */
+  #mine(uri: vscode.Uri): boolean {
+    return this.#api.workspace.getWorkspaceFolder(uri)?.uri.toString() === this.#folder.uri.toString();
+  }
+
   /** True when the document is a feature file this folder's server checks. */
   owns(document: vscode.TextDocument): boolean {
-    return isFeatureFile(document) && this.#api.workspace.getWorkspaceFolder(document.uri) === this.#folder;
+    return isFeatureFile(document) && this.#mine(document.uri);
+  }
+
+  /**
+   * Called when a folder was opened or closed, which may have changed whose
+   * a file is: lets go of the files that are another folder's now, takes on
+   * the ones that are this folder's again, and has the server look again.
+   */
+  foldersChanged(): void {
+    for (const uri of [...this.#published]) {
+      if (!this.#mine(this.#api.Uri.parse(uri))) {
+        this.#diagnostics.delete(this.#api.Uri.parse(uri));
+        this.#published.delete(uri);
+      }
+    }
+    for (const uri of [...this.#open]) {
+      if (!this.#mine(this.#api.Uri.parse(uri))) {
+        this.#open.delete(uri);
+        this.#connection?.notify('textDocument/didClose', {textDocument: {uri}});
+      }
+    }
+    for (const document of this.#api.workspace.textDocuments) {
+      this.open(document);
+    }
+    this.#connection?.notify('workspace/didChangeWatchedFiles', {changes: []});
   }
 
   open(document: vscode.TextDocument): void {
@@ -279,6 +315,10 @@ class FolderServer {
 
   async stop(): Promise<void> {
     this.#stopping = true;
+    // What it showed goes at once, not when it has shut down: by then a
+    // file of a folder that was closed may be showing what the server of
+    // the folder around it found, and that is not this server's to clear.
+    this.#clear();
     const child = this.#child;
     const connection = this.#connection;
     if (child !== undefined && connection !== undefined && child.exitCode === null) {
@@ -314,13 +354,18 @@ class FolderServer {
     this.#child = undefined;
     this.#connection = undefined;
     this.#open.clear();
+    this.#clear();
+    for (const id of [...this.#watchers.keys()]) {
+      this.#unwatch(id);
+    }
+  }
+
+  /** Takes away the findings this server showed. */
+  #clear(): void {
     for (const uri of this.#published) {
       this.#diagnostics.delete(this.#api.Uri.parse(uri));
     }
     this.#published.clear();
-    for (const id of [...this.#watchers.keys()]) {
-      this.#unwatch(id);
-    }
   }
 
   #range(range: Range): vscode.Range {
@@ -330,6 +375,11 @@ class FolderServer {
   #show({uri, diagnostics}: PublishDiagnosticsParams): void {
     const api = this.#api;
     const target = api.Uri.parse(uri);
+    // Another folder's file, or a server on its way out: not its to show,
+    // and not its to clear either.
+    if (this.#stopping || !this.#mine(target)) {
+      return;
+    }
     if (diagnostics.length === 0) {
       this.#diagnostics.delete(target);
       this.#published.delete(uri);
@@ -431,6 +481,7 @@ export function activate(api: Vscode, context: vscode.ExtensionContext, options:
         servers.delete(key);
       }
       for (const folder of added) startFor(folder);
+      for (const server of servers.values()) server.foldersChanged();
     }),
     api.workspace.onDidOpenTextDocument((document) => serverFor(document.uri)?.open(document)),
     api.workspace.onDidChangeTextDocument(({document}) => serverFor(document.uri)?.change(document)),

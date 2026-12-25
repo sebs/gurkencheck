@@ -271,7 +271,9 @@ findings from the last whole run stay where they were.
 ### VS Code
 
 Install the extension. It needs no Node of its own: the server runs on the one VS Code
-ships with. VS Code starts one server per workspace folder. **gurkencheck: Restart the
+ships with. VS Code starts one server per workspace folder, and a file is checked by the
+server of the innermost folder holding it: a folder opened inside another one that is open
+too is checked with its own configuration. **gurkencheck: Restart the
 language server**, from the command palette, picks up a change to a custom rule.
 
 The extension checks files ending in `.feature` whatever language mode they are in, so it

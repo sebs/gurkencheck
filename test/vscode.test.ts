@@ -107,3 +107,45 @@ test('a server that dies while running is said, and Restart brings the findings 
   await until('the findings to come back', () => Object.keys(fake.findings()).length === 1);
   assert.equal(fake.errors.length, 1);
 });
+
+test('a folder inside another open folder is checked by its own server only', async () => {
+  const both = 'Feature: A \n\n  Scenario:\n    Given x\n';
+  const outer = project({
+    '.gurkencheckrc': TRAILING,
+    'o.feature': both,
+    'inner/.gurkencheckrc': '{"no-unnamed-scenarios": "on"}',
+    'inner/i.feature': both,
+  });
+  const inner = path.join(outer, 'inner');
+  const o = path.join(outer, 'o.feature');
+  const i = path.join(inner, 'i.feature');
+  const fake = editor([outer, inner]);
+  await until('both files', () => Object.keys(fake.findings()).length === 2);
+  assert.deepEqual(fake.findings(), {[o]: ['0 no-trailing-spaces'], [i]: ['2 no-unnamed-scenarios']});
+
+  // An unsaved change in the inner folder, then the outer folder's server
+  // going over everything below it again - the inner folder included.
+  const document = fake.open(i);
+  fake.change(document, `${both}\n  Scenario:\n    Given y\n`);
+  await until('the unsaved change', () => fake.findings()[i]?.length === 2);
+  fs.writeFileSync(o, `${both}\n  Scenario: B \n    Given y\n`);
+  fake.onDisk('changed', o);
+  await until('the outer folder checked again', () => fake.findings()[o]?.length === 2);
+  await pause(100);
+  assert.deepEqual(fake.findings()[i], ['2 no-unnamed-scenarios', '5 no-unnamed-scenarios']);
+
+  // The inner folder closed: its files are the outer folder's now, with
+  // that folder's rules - and the document still open is read as it stands.
+  fake.removeFolder(inner);
+  await until('the outer rules on the inner file', () => fake.findings()[i]?.[0] === '0 no-trailing-spaces');
+  assert.deepEqual(fake.findings()[i], ['0 no-trailing-spaces']);
+  fake.change(document, `${both}\n  Scenario: C \n    Given y\n`);
+  await until('the open document checked by the outer server', () => fake.findings()[i]?.length === 2);
+
+  // And opened again.
+  fake.addFolder(inner);
+  await until('the inner rules again', () => fake.findings()[i]?.[0] === '2 no-unnamed-scenarios');
+  await pause(100);
+  assert.deepEqual(fake.findings()[i], ['2 no-unnamed-scenarios']);
+  assert.deepEqual(fake.errors, []);
+});
