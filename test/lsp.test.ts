@@ -317,6 +317,40 @@ test('quick fixes: the fix itself, and switching the rule off for the line or th
   assert.equal(await stop(session), 0);
 });
 
+test('switching a second rule off for a line adds it to the directive already above', async () => {
+  const text =
+    'Feature: A\n\n  # gurkencheck-disable-next-line name-length -- the ticket title\n  Scenario: A very long scenario name  \n    Given x\n';
+  const root = project({
+    '.gurkencheckrc': '{"no-trailing-spaces": "on", "name-length": ["on", {"Scenario": 10}]}',
+    'a.feature': text,
+  });
+  const session = await start(root);
+  const uri = uriOf(root, 'a.feature');
+  session.client.notify('textDocument/didOpen', {textDocument: {uri, version: 1, text}});
+  const [diagnostic] = await session.diagnostics(uri, (d) => d.length === 1);
+  assert.equal(diagnostic!.code, 'no-trailing-spaces');
+
+  const actions = (await session.client.request('textDocument/codeAction', {
+    textDocument: {uri},
+    range: diagnostic!.range,
+    context: {diagnostics: [diagnostic]},
+  })) as CodeAction[];
+  const forLine = actions.find((action) => action.title === 'Disable no-trailing-spaces for this line')!;
+  assert.deepEqual(forLine.edit.changes[uri], [
+    {
+      range: {start: {line: 2, character: 0}, end: {line: 2, character: 65}},
+      newText: '  # gurkencheck-disable-next-line name-length, no-trailing-spaces -- the ticket title',
+    },
+  ]);
+
+  // With the edit in, neither rule reports the line.
+  const lines = text.split('\n');
+  lines[2] = forLine.edit.changes[uri]![0]!.newText;
+  session.client.notify('textDocument/didChange', {textDocument: {uri, version: 2}, contentChanges: [{text: lines.join('\n')}]});
+  await session.diagnostics(uri, (d) => d.length === 0);
+  assert.equal(await stop(session), 0);
+});
+
 test('no offer to switch off what the parser refuses', async () => {
   const text = 'Feature: A\n\n  Background:\n    Given x\n\n  Background:\n    Given y\n';
   const root = project({'.gurkencheckrc': '{}', 'a.feature': text});

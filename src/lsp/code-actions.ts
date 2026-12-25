@@ -8,7 +8,7 @@
  */
 import {PARSER_RULES, parseFeature, toLines} from '../gherkin/parse.ts';
 import {languageHeader} from '../gherkin/dialects.ts';
-import {DIRECTIVE_CHECKS} from '../suppressions.ts';
+import {DIRECTIVE_CHECKS, withRuleAdded} from '../suppressions.ts';
 import type {RuleError} from '../types.ts';
 import {markDocStrings} from '../util/lines.ts';
 import type {CodeAction, Diagnostic, TextEdit} from './protocol.ts';
@@ -119,10 +119,17 @@ export function codeActionsFor(
     }
     const line = error.line - 1;
     if (error.line > 0 && line < lines.length && inDocString[line] !== true) {
+      // A directive already above the line - written by hand, or by this
+      // fix for another rule - takes the rule in. A second one put between
+      // it and the line would switch the first off: it covers the line
+      // directly below it, which would then be the new comment.
+      const above = line > 0 && inDocString[line - 1] !== true ? withRuleAdded(lines[line - 1]!, error.rule) : undefined;
       const indentation = /^\s*/u.exec(lines[line]!)![0];
       add(
         `Disable ${error.rule} for this line`,
-        insert(line, `${indentation}# gurkencheck-disable-next-line ${error.rule}${lineBreak}`),
+        above === undefined
+          ? insert(line, `${indentation}# gurkencheck-disable-next-line ${error.rule}${lineBreak}`)
+          : {range: {start: {line: line - 1, character: 0}, end: {line: line - 1, character: lines[line - 1]!.length}}, newText: above},
         diagnostic,
       );
     }

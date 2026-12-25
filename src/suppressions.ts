@@ -82,16 +82,44 @@ export interface Suppressions {
   readonly misspelt: readonly {directive: string; line: number}[];
 }
 
+/**
+ * `-- reason` explains a directive - with two dashes or more, as eslint
+ * takes it; its words are not rule names, and read as ones they would leave
+ * the directive covering nothing.
+ */
+const REASON = /(?:^|\s)-{2,}(?:\s.*)?$/u;
+
 function parseRuleNames(rest: string): string[] {
-  // `-- reason` explains the directive - with two dashes or more, as eslint
-  // takes it; its words are not rule names, and
-  // read as ones they would leave the directive covering nothing.
   const names = rest
-    .replace(/(?:^|\s)-{2,}(?:\s.*)?$/u, '')
+    .replace(REASON, '')
     .split(/[,\s]+/)
     .map((name) => name.trim())
     .filter((name) => name !== '');
   return names.length > 0 ? names : [ALL_RULES];
+}
+
+/**
+ * A `disable-next-line` directive with one more rule in it, or `undefined`
+ * for a line that is not such a directive, or one that names no rules and
+ * so covers them all already. The rule goes after the ones named and before
+ * a `-- reason`, which stays where it is.
+ *
+ * For a quick fix: a second directive written between the first and the
+ * line both are for would leave the first one pointing at a comment.
+ */
+export function withRuleAdded(text: string, rule: string): string | undefined {
+  const directive = DIRECTIVE.exec(text);
+  if (directive === null || directive[1] !== 'disable-next-line') {
+    return undefined;
+  }
+  const rest = directive[2] ?? '';
+  const reason = REASON.exec(rest);
+  const names = (reason === null ? rest : rest.slice(0, reason.index)).trimEnd();
+  if (names.trim() === '') {
+    return undefined;
+  }
+  const head = text.slice(0, text.length - rest.length);
+  return `${head}${names}, ${rule}${reason === null ? '' : rest.slice(reason.index)}`;
 }
 
 /**

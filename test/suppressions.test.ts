@@ -202,3 +202,17 @@ test('a line or paragraph separator in a note leaves the directive as it is', ()
     assert.ok(found.isSuppressed(error('no-trailing-spaces', 2)), JSON.stringify(separator));
   }
 });
+
+test('a rule is added to a disable-next-line directive after its rules and before its reason', async () => {
+  const {withRuleAdded} = await import('../src/suppressions.ts');
+  assert.equal(withRuleAdded('# gurkencheck-disable-next-line use-and', 'name-length'), '# gurkencheck-disable-next-line use-and, name-length');
+  assert.equal(
+    withRuleAdded('  #gurkencheck-disable-next-line use-and name-length  -- because', 'indentation'),
+    '  #gurkencheck-disable-next-line use-and name-length, indentation -- because',
+  );
+  // Not a directive for the next line, or one covering every rule already.
+  assert.equal(withRuleAdded('# gurkencheck-disable use-and', 'name-length'), undefined);
+  assert.equal(withRuleAdded('# gurkencheck-disable-next-line', 'name-length'), undefined);
+  assert.equal(withRuleAdded('# gurkencheck-disable-next-line -- all of them', 'name-length'), undefined);
+  assert.equal(withRuleAdded('  Scenario: A', 'name-length'), undefined);
+});
