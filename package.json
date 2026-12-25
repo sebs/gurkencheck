@@ -51,7 +51,8 @@
     "gurkencheck": "./dist/main.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "node_modules"
   ],
   "engines": {
     "node": ">=22.0.0",

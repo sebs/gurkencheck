@@ -84,6 +84,21 @@ jobs:
           vsce package --out "release-artifacts/gurkencheck-${PKG_VERSION}.vsix"
           ls -la release-artifacts
 
+      # The extension runs on what is in the .vsix and nothing else, and 0.4.0
+      # went out without the packages it imports: every server it started
+      # died at once. So it is unpacked where no node_modules of the
+      # repository can be found from, and made to check a file.
+      - name: Check the packed extension runs
+        env:
+          PKG_VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          unpacked="$(mktemp -d)"
+          unzip -q "release-artifacts/gurkencheck-${PKG_VERSION}.vsix" -d "$unpacked"
+          cd "$unpacked/extension"
+          node dist/main.js --version
+          printf 'Feature: Packed\n\n  Scenario: It runs\n    Given the extension is unpacked\n' > packed.feature
+          node dist/main.js packed.feature
+
       # `gh` ships with the runner, so this needs no third-party action.
       - name: Create the GitHub release
         env:
