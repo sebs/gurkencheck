@@ -360,3 +360,34 @@ test('a folder named with the scheme in capitals is served, and with no folder n
     await session.exit;
   }
 });
+
+test('an open feature file that is not checked is said in the log, once', async () => {
+  const root = project({
+    '.gurkencheckrc': '{"no-trailing-spaces": "on"}',
+    '.gurkencheckignore': 'legacy\n',
+    'legacy/old.feature': 'Feature: Old \n',
+    '.hidden/h.feature': 'Feature: H \n',
+    'a.feature': 'Feature: A \n',
+  });
+  const outside = project({'o.feature': 'Feature: O \n'});
+  const session = await started(root);
+  const logged = (): string[] =>
+    session.told.filter(([method]) => method === 'window/logMessage').map(([, params]) => (params as {message: string}).message);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(logged(), []);
+
+  for (const file of [path.join(root, 'legacy/old.feature'), path.join(root, '.hidden/h.feature'), path.join(outside, 'o.feature'), path.join(root, 'a.feature')]) {
+    const uri = pathToFileURL(file).href;
+    session.client.notify('textDocument/didOpen', {textDocument: {uri, version: 1, text: 'Feature: X \n'}});
+    session.client.notify('textDocument/didChange', {textDocument: {uri, version: 2}, contentChanges: [{text: 'Feature: X  \n'}]});
+  }
+  session.client.notify('textDocument/didSave', {textDocument: {uri: pathToFileURL(path.join(root, 'a.feature')).href}});
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  // One line for each of the three, none for the file that is checked.
+  assert.deepEqual(
+    logged().map((message) => /^"(.*)" is open but not checked/u.exec(message)?.[1]).sort(),
+    [path.join(root, '.hidden/h.feature'), path.join(root, 'legacy/old.feature'), path.join(outside, 'o.feature')].sort(),
+  );
+  session.client.notify('exit');
+  await session.exit;
+});

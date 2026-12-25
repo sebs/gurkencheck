@@ -172,6 +172,8 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
   let rules: RuleRegistry | undefined;
   let acrossFileRules = new Set<string>();
   let settings: Settings | undefined;
+  /** The open files it was said of that they are not checked. */
+  const saidUnchecked = new Set<string>();
   /** The last problem told to the user, so a broken file is said once. */
   let lastProblem: string | undefined;
   let root = process.cwd();
@@ -400,9 +402,20 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
     if (settings === undefined || rules === undefined) return;
     const document = documents.get(file);
     if (!isChecked(file)) {
+      // Said once, while it is open: an open feature file showing nothing
+      // reads as one with nothing wrong, and the command line, given the
+      // file by name, may well find something.
+      if (document !== undefined && file.endsWith('.feature') && !saidUnchecked.has(file)) {
+        saidUnchecked.add(file);
+        log(
+          `"${file}" is open but not checked: a run in "${root}" does not find it. ` +
+            'It is outside that folder, skipped by an ignore pattern, hidden by a name starting with a dot, or reached through a link.',
+        );
+      }
       publish(file, [], undefined);
       return;
     }
+    saidUnchecked.delete(file);
     if (document === undefined && !fs.existsSync(file)) {
       publish(file, [], undefined);
       return;
@@ -628,6 +641,7 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
     const {textDocument} = raw as DocumentParams;
     const file = toPath(textDocument.uri);
     if (file === undefined || !documents.delete(file)) return;
+    saidUnchecked.delete(file);
     // What is on disk is what counts again - which is not what the editor
     // showed, if the changes were thrown away.
     scheduleFile(file, 0);
