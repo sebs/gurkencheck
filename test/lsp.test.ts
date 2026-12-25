@@ -581,3 +581,26 @@ test('gurkencheck lsp speaks the protocol on stdout, and a rule that logs does n
   }
   assert.deepEqual(problems, []);
 });
+
+test('a server told to exit is gone, even with a rule that keeps a timer running', async () => {
+  const root = project({
+    'rules/ticking.mjs': "setInterval(() => {}, 1000);\nexport default {name: 'ticking', run: () => []};\n",
+    '.gurkencheckrc': '{"ticking": "on"}',
+    'a.feature': 'Feature: A\n',
+  });
+  const child = spawn(process.execPath, [path.join(startedIn, 'src/main.ts'), 'lsp', '--stdio', '--rulesdir', 'rules'], {cwd: root});
+  const client = new Connection(child.stdout, child.stdin);
+  const exited = new Promise<number | null>((resolve) => child.on('exit', resolve));
+  try {
+    await client.request('initialize', {rootUri: pathToFileURL(root).href, capabilities: {}});
+    client.notify('initialized', {});
+    assert.equal(await client.request('shutdown'), null);
+    const told = Date.now();
+    client.notify('exit');
+    const code = await Promise.race([exited, new Promise<string>((resolve) => setTimeout(() => resolve('still running'), 10_000))]);
+    assert.equal(code, 0);
+    assert.ok(Date.now() - told < 5000, 'gone at once, not when the timer lets it');
+  } finally {
+    child.kill('SIGKILL');
+  }
+});

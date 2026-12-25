@@ -738,6 +738,22 @@ function failWhenNeverFinished(): void {
   });
 }
 
+/**
+ * Ends the process as soon as what it wrote has left it.
+ *
+ * A run of the linter ends when nothing is left to do, which lets its
+ * output drain. A language server told to exit has to be gone whatever is
+ * left: a custom rule holding a timer kept it running for good - a process
+ * no editor would ever stop - and a run over a large workspace, for as long
+ * as that took. The answer to `shutdown` goes out first; a client that has
+ * stopped reading is waited on for two seconds and no longer.
+ */
+function leaveOnceWritten(): void {
+  const leave = (): void => process.exit();
+  process.stdout.write('', leave);
+  setTimeout(leave, 2000);
+}
+
 // Only take over the process when run as a command, not when imported.
 if (isMainModule()) {
   failOnStrayErrors();
@@ -746,8 +762,12 @@ if (isMainModule()) {
   writeFilesWhole();
   // Not awaited at the top level: node takes a top-level await that never
   // settles for its own failure, and warns about it before anything here can.
-  void main(process.argv.slice(2)).then((code) => {
+  const argv = process.argv.slice(2);
+  void main(argv).then((code) => {
     ended = true;
     process.exitCode = outputFailed ? EXIT_USAGE : code;
+    if (argv[0] === 'lsp') {
+      leaveOnceWritten();
+    }
   });
 }
