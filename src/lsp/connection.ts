@@ -37,7 +37,7 @@ interface Message {
   method?: string;
   params?: unknown;
   result?: unknown;
-  error?: {code: number; message: string; data?: unknown};
+  error?: {code: number; message: string; data?: unknown} | null;
 }
 
 export type RequestHandler = (params: unknown) => unknown;
@@ -199,7 +199,10 @@ export class Connection {
         return;
       }
       this.#pending.delete(message.id);
-      if (message.error !== undefined) {
+      // JSON-RPC 1.0 had both members in every reply, one of them null, and
+      // there are clients that still write it that way: a null error is an
+      // answer, not an error with nothing in it to read.
+      if (message.error !== undefined && message.error !== null) {
         waiting.reject(new ResponseError(message.error.code, message.error.message));
       } else {
         waiting.resolve(message.result ?? null);
