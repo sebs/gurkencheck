@@ -490,8 +490,8 @@ just as the command line finds them from the directory it runs in, so the editor
 build agree. A change to <code>${DEFAULT_CONFIG_FILE_NAME}</code> or
 <code>${DEFAULT_IGNORE_FILE_NAME}</code> takes effect at once.</p>
 <p>Rules that look across files, such as two features sharing a name, need every file to know
-what they have found. They are checked again when you save, and once you stop typing for
-a moment. While you type, the file you are editing is checked on its own, and their
+what they have found. They are checked again when you save, when you close a file, and once
+you stop typing for a moment. While you type, the file you are editing is checked on its own, and their
 findings from the last whole run stay where they were.</p>
 <p><strong>VS Code.</strong> Install the extension. It needs no Node of its own: the server
 runs on the one VS Code ships with. VS Code starts one server per workspace folder.

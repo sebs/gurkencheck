@@ -264,8 +264,8 @@ just as the command line finds them from the directory it runs in, so the editor
 build agree. A change to `.gurkencheckrc` or `.gurkencheckignore` takes effect at once.
 
 Rules that look across files, such as two features sharing a name, need every file to know
-what they have found. They are checked again when you save, and once you stop typing for
-a moment. While you type, the file you are editing is checked on its own, and their
+what they have found. They are checked again when you save, when you close a file, and once
+you stop typing for a moment. While you type, the file you are editing is checked on its own, and their
 findings from the last whole run stay where they were.
 
 ### VS Code

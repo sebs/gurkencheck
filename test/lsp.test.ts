@@ -222,6 +222,27 @@ test('a duplicate across files stays shown while one of them is edited, and goes
   assert.equal(await stop(session), 0);
 });
 
+test('a duplicate typed and then thrown away is gone from both files once the document is closed', async () => {
+  const other = CLEAN.replace('Feature: Clean', 'Feature: Another');
+  const root = project({
+    '.gurkencheckrc': '{"no-dupe-feature-names": "on"}',
+    'one.feature': CLEAN,
+    'two.feature': other,
+  });
+  const session = await start(root);
+  const uri = uriOf(root, 'two.feature');
+  session.client.notify('textDocument/didOpen', {textDocument: {uri, version: 1, text: other}});
+  session.client.notify('textDocument/didChange', {textDocument: {uri, version: 2}, contentChanges: [{text: CLEAN}]});
+  await session.diagnostics(uri, (d) => rulesOf(d).includes('no-dupe-feature-names'));
+  await session.diagnostics(uriOf(root, 'one.feature'), (d) => rulesOf(d).includes('no-dupe-feature-names'));
+
+  // Closed without saving: on disk the two names never were the same.
+  session.client.notify('textDocument/didClose', {textDocument: {uri}});
+  await session.diagnostics(uri, (d) => d.length === 0);
+  await session.diagnostics(uriOf(root, 'one.feature'), (d) => d.length === 0);
+  assert.equal(await stop(session), 0);
+});
+
 test('an ignored file is not checked, even when open', async () => {
   const root = project({
     '.gurkencheckrc': '{"no-trailing-spaces": "on"}',

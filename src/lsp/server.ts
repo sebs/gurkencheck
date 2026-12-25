@@ -14,7 +14,8 @@
  * - Every file in the workspace, open ones as they stand in the editor, when
  *   the server starts, when a file is saved, when a feature file, the
  *   configuration or the ignore file changes on disk, and - when a rule
- *   looking across files is on - once typing stops for a moment. This is the
+ *   looking across files is on - once typing stops for a moment and when a
+ *   document is closed, its unsaved changes with it. This is the
  *   run the command line does, and the one the rules looking across files
  *   report from; their findings are kept, and shown with the edited file's
  *   own until the next such run.
@@ -474,6 +475,9 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
     // What is on disk is what counts again - which is not what the editor
     // showed, if the changes were thrown away.
     scheduleFile(file, 0);
+    // And for the rules looking across files, in the other files too: a
+    // duplicate typed and never saved was left on both until the next save.
+    if (acrossFileRules.size > 0) scheduleWorkspace();
   });
 
   connection.onNotification('workspace/didChangeWatchedFiles', () => {
