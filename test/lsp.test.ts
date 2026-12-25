@@ -538,12 +538,27 @@ test('exit without a shutdown first exits 1, as the protocol asks', async () => 
 
 test('gurkencheck lsp speaks the protocol on stdout, and a rule that logs does not break it', async () => {
   const root = project({
-    'rules/noisy.mjs': "export default {name: 'noisy', run() { console.log('chatter'); return []; }};\n",
+    'rules/noisy.mjs': `export default {
+  name: 'noisy',
+  run() {
+    console.log('chatter');
+    console.dir({via: 'dir'});
+    console.dirxml('via dirxml');
+    console.table([{via: 'table'}]);
+    process.stdout.write('via stdout\\n');
+    return [];
+  },
+};
+`,
     '.gurkencheckrc': '{"noisy": "on", "no-trailing-spaces": "on"}',
     'a.feature': 'Feature: A \n',
   });
   const child = spawn(process.execPath, [path.join(startedIn, 'src/main.ts'), 'lsp', '--stdio', '--rulesdir', 'rules'], {cwd: root});
   const client = new Connection(child.stdout, child.stdin);
+  const problems: string[] = [];
+  client.onProblem = (message) => problems.push(message);
+  let stdout = '';
+  child.stdout.on('data', (chunk) => (stdout += chunk));
   let stderr = '';
   child.stderr.on('data', (chunk) => (stderr += chunk));
   const published = new Promise<PublishDiagnosticsParams>((resolve) => {
@@ -558,5 +573,11 @@ test('gurkencheck lsp speaks the protocol on stdout, and a rule that logs does n
   await client.request('shutdown');
   client.notify('exit');
   assert.equal(await exited, 0);
-  assert.match(stderr, /chatter/);
+  // Whatever way the rule printed, it went to standard error, and standard
+  // output held nothing but messages.
+  for (const printed of ['chatter', "via: 'dir'", 'via dirxml', 'table', 'via stdout']) {
+    assert.ok(stderr.includes(printed), `${printed} on standard error`);
+    assert.ok(!stdout.includes(printed), `${printed} not on standard output`);
+  }
+  assert.deepEqual(problems, []);
 });
