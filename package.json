@@ -76,13 +76,13 @@
     ]
   },
   "dependencies": {
-    "@cucumber/gherkin": "^43.0.0",
+    "@cucumber/gherkin": "^43.1.2",
     "@cucumber/messages": "^35.0.0"
   },
   "devDependencies": {
-    "@types/node": "^24.19.4",
+    "@types/node": "^24.19.5",
     "@types/vscode": "~1.105.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   },
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist', {recursive: true, force: true})\" && tsc -p tsconfig.build.json",
