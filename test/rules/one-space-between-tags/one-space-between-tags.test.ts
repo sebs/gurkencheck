@@ -29,14 +29,14 @@ test('measures a tag in characters, as Gherkin counts its columns', async () => 
 
 test('reports a tab, or no space at all, between tags', async () => {
   await checkRule(rule, 'one-space-between-tags/OtherSeparators.feature', {}, [
-    {message: 'The tags @a and @b should be separated by one space, not "\\t"', line: 3},
+    {message: 'The tags @a and @b should be separated by one space, not "<tab>"', line: 3},
     {message: 'There is no space between the tags @c and @d', line: 3},
     tooWide('@e', '@f', 3),
   ]);
 });
 
-test('shows a non-breaking space between tags as an escape, not as itself', async () => {
+test('names a non-breaking space between tags, rather than showing it as itself', async () => {
   await checkRule(rule, 'one-space-between-tags/NonBreakingSpace.feature', {}, [
-    {message: 'The tags @a and @b should be separated by one space, not "\\u00a0"', line: 3},
+    {message: 'The tags @a and @b should be separated by one space, not "<U+00A0>"', line: 3},
   ]);
 });

@@ -68,6 +68,14 @@ test('what a message quotes cannot start a line or act on the terminal', () => {
   ]);
 });
 
+test('a message keeps the backslashes it was written with', () => {
+  // As the configuration verifier writes it: the value as JSON has it, and
+  // the pattern as the regular expression engine names it.
+  const message = '"Global" holds "\\\\d{2,1}" and "a\\\\nb(", which is not a regular expression: Invalid regular expression: /a\\nb(/i: Unterminated group';
+  const {err} = captured(() => TO_STDERR.report({level: 'error', message}));
+  assert.deepEqual(err, [message]);
+});
+
 // The README promises the library writes nothing to the console. It used to
 // be true only because no library entry point happened to call the logger.
 test('the library says nothing unless it is given somewhere to say it', async () => {

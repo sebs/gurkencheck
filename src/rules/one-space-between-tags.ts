@@ -7,15 +7,19 @@ import {at} from '../util/location.ts';
 const name = 'one-space-between-tags';
 
 /**
- * The gap as text a reader can see: JSON escapes a tab, but leaves a
- * non-breaking or ideographic space as it is, and the message then read
- * `not " "` - the very character it was about, invisible.
+ * The gap as text a reader can see: left as it is, a tab or a non-breaking
+ * space made the message read `not " "` - the very character it was about,
+ * invisible. Each is named between angle brackets rather than written as
+ * an escape: a `\t` in a message is text to whatever prints it, and the
+ * command line, which doubles a backslash that looks like the start of an
+ * escape, showed it as `"\\t"`.
  */
 function visible(gap: string): string {
-  return JSON.stringify(gap).replace(
-    /[^\x21-\x7E]/gu,
-    (character) => (character === ' ' ? ' ' : `\\u${character.codePointAt(0)!.toString(16).padStart(4, '0')}`),
-  );
+  const named = [...gap].map((character) => {
+    if (character === '\t') return '<tab>';
+    return /^[\x20-\x7E]$/u.test(character) ? character : `<U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`;
+  });
+  return `"${named.join('')}"`;
 }
 
 /** What should be said about the text between two tags, if anything. */

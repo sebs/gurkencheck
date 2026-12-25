@@ -13,7 +13,7 @@
  * the statistics - is the formatter's business and goes to stdout.
  */
 import * as logger from './logger.ts';
-import {printable} from './util/printable.ts';
+import {writtenOut} from './util/printable.ts';
 
 /**
  * How a diagnostic is meant to read.
@@ -62,10 +62,16 @@ export function collectDiagnostics(): CollectedDiagnostics {
  * shows written out. Messages quote paths, and a file name can hold a line
  * break followed by `::error ...`, which GitHub Actions takes for a command,
  * or an escape sequence that clears the terminal.
+ *
+ * The backslashes of the message are left as they are. These are
+ * gurkencheck's own sentences, and what they quote of a configuration is
+ * quoted as JSON writes it, escapes and all: doubled once more to keep text
+ * apart from escapes, a pattern written "\\d{2,1}" was shown with three
+ * backslashes, and the regular expression /a\nb(/ as another one.
  */
 function safe(message: string): string {
   const blank = /^\n*/u.exec(message)![0];
-  return `${blank}${printable(message.slice(blank.length))}`;
+  return `${blank}${writtenOut(message.slice(blank.length))}`;
 }
 
 /**
