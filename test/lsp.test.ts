@@ -497,6 +497,54 @@ test('switching a second rule off for a line adds it to the directive already ab
   assert.equal(await stop(session), 0);
 });
 
+test('quick fixes asked for a selection cover every finding in it', async () => {
+  const text = 'Feature: A  \n\n  Scenario: A very long scenario name  \n    Given x  \n\n  Scenario: Another very long name\n    Given y\n';
+  const root = project({
+    '.gurkencheckrc': '{"no-trailing-spaces": "on", "name-length": ["on", {"Scenario": 10}]}',
+    'a.feature': text,
+  });
+  const session = await start(root);
+  const uri = uriOf(root, 'a.feature');
+  session.client.notify('textDocument/didOpen', {textDocument: {uri, version: 1, text}});
+  const diagnostics = await session.diagnostics(uri, (d) => d.length === 5);
+  const actions = (await session.client.request('textDocument/codeAction', {
+    textDocument: {uri},
+    range: {start: {line: 0, character: 0}, end: {line: 6, character: 0}},
+    context: {diagnostics},
+  })) as CodeAction[];
+  assert.deepEqual(
+    actions.map((action) => [action.title, action.edit.changes[uri]!.map((edit) => edit.range.start.line), action.diagnostics!.length]),
+    [
+      ['Remove the trailing spaces', [0, 2, 3], 3],
+      ['Disable no-trailing-spaces for these lines', [0, 2, 3], 3],
+      ['Disable name-length for these lines', [2, 5], 2],
+      ['Disable no-trailing-spaces for this file', [0], 3],
+      ['Disable name-length for this file', [0], 2],
+    ],
+  );
+
+  // Each does what it says for all of them: applied from the last edit back, as an editor does.
+  const apply = (action: CodeAction): string => {
+    const lines = text.split('\n');
+    for (const edit of [...action.edit.changes[uri]!].reverse()) {
+      const line = lines[edit.range.start.line]!;
+      lines[edit.range.start.line] = line.slice(0, edit.range.start.character) + edit.newText + line.slice(edit.range.end.character);
+    }
+    return lines.join('\n');
+  };
+  let version = 1;
+  for (const [title, left] of [
+    ['Remove the trailing spaces', ['name-length', 'name-length']],
+    ['Disable no-trailing-spaces for these lines', ['name-length', 'name-length']],
+    ['Disable name-length for these lines', ['no-trailing-spaces', 'no-trailing-spaces', 'no-trailing-spaces']],
+  ] as const) {
+    const fixed = apply(actions.find((action) => action.title === title)!);
+    session.client.notify('textDocument/didChange', {textDocument: {uri, version: ++version}, contentChanges: [{text: fixed}]});
+    assert.deepEqual(rulesOf(await session.diagnostics(uri, (d) => d.length === left.length)), [...left], title);
+  }
+  assert.equal(await stop(session), 0);
+});
+
 test('no quick fix is offered for findings older than the text', async () => {
   const text = 'Feature: A\n\n  Scenario: B\n    Given x  \n';
   const root = project({'.gurkencheckrc': '{"no-trailing-spaces": "on"}', 'a.feature': text});

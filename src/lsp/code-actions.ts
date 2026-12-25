@@ -100,24 +100,30 @@ export function codeActionsFor(
   }
   const header = languageHeader(lines);
 
-  const actions: CodeAction[] = [];
-  const titles = new Set<string>();
-  const add = (title: string, edit: TextEdit, diagnostic: Diagnostic, isPreferred = false): void => {
-    if (titles.has(title)) return;
-    titles.add(title);
-    actions.push({
-      title,
-      kind: 'quickfix',
-      diagnostics: [diagnostic],
-      ...(isPreferred ? {isPreferred} : {}),
-      edit: {changes: {[uri]: [edit]}},
-    });
+  // One action for each thing there is to do, however many of the findings
+  // asked about it does it for. An editor asks about a selection as well as
+  // about a cursor, and with a fix for each title only, three lines with
+  // trailing spaces got the first of them fixed.
+  interface Pending {
+    title: (lines: number) => string;
+    edits: Map<string, TextEdit>;
+    lines: Set<number>;
+    diagnostics: Diagnostic[];
+    isPreferred: boolean;
+  }
+  const pending = new Map<string, Pending>();
+  const add = (key: string, title: Pending['title'], edit: TextEdit, error: RuleError, diagnostic: Diagnostic, isPreferred = false): void => {
+    const action: Pending = pending.get(key) ?? {title, edits: new Map(), lines: new Set(), diagnostics: [], isPreferred};
+    pending.set(key, action);
+    action.edits.set(JSON.stringify(edit), edit);
+    action.lines.add(error.line);
+    action.diagnostics.push(diagnostic);
   };
 
   for (const {error, diagnostic} of shown) {
     const fix = fixFor(error, lines, lineBreak);
     if (fix !== undefined) {
-      add(fix.title, fix.edit, diagnostic, true);
+      add(`fix:${fix.title}`, () => fix.title, fix.edit, error, diagnostic, true);
     }
   }
 
@@ -134,20 +140,40 @@ export function codeActionsFor(
       const above = line > 0 && inDocString[line - 1] !== true ? withRuleAdded(lines[line - 1]!, error.rule) : undefined;
       const indentation = /^\s*/u.exec(lines[line]!)![0];
       add(
-        `Disable ${error.rule} for this line`,
+        `line:${error.rule}`,
+        (count) => `Disable ${error.rule} for ${count === 1 ? 'this line' : 'these lines'}`,
         above === undefined
           ? insert(line, `${indentation}# gurkencheck-disable-next-line ${error.rule}${lineBreak}`)
           : {range: {start: {line: line - 1, character: 0}, end: {line: line - 1, character: lines[line - 1]!.length}}, newText: above},
+        error,
         diagnostic,
       );
+    }
+  }
+
+  for (const {error, diagnostic} of shown) {
+    if (UNSWITCHABLE.has(error.rule)) {
+      continue;
     }
     // Below a `# language:` header rather than above it, where the header
     // is easier to miss.
     add(
-      `Disable ${error.rule} for this file`,
+      `file:${error.rule}`,
+      () => `Disable ${error.rule} for this file`,
       insert(header?.line ?? 0, `# gurkencheck-disable-file ${error.rule}${lineBreak}`),
+      error,
       diagnostic,
     );
   }
-  return actions;
+
+  const order = (key: string): number => (key.startsWith('fix:') ? 0 : 1);
+  return [...pending]
+    .sort(([a], [b]) => order(a) - order(b))
+    .map(([, action]) => ({
+      title: action.title(action.lines.size),
+      kind: 'quickfix',
+      diagnostics: action.diagnostics,
+      ...(action.isPreferred ? {isPreferred: true} : {}),
+      edit: {changes: {[uri]: [...action.edits.values()]}},
+    }));
 }
