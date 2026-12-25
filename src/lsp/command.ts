@@ -55,7 +55,7 @@ export async function runLsp(argv: readonly string[], diagnostics: Diagnostics):
       allowPositionals: false,
     });
   } catch (thrown) {
-    diagnostics.report({level: 'error', message: describeArgumentError(thrown, lspUsage())});
+    diagnostics.report({level: 'error', message: describeArgumentError(thrown, lspUsage(), {takesFiles: false})});
     diagnostics.report({level: 'notice', message: 'Run "gurkencheck lsp --help" to see the options.'});
     return EXIT_USAGE;
   }

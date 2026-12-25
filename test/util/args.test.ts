@@ -35,3 +35,19 @@ test('a value starting with a dash, and a value for a switch, each get one line'
   assert.equal(dashed, '-c was given a value starting with -. Write it as --config=<value> to pass one, or give -c a value.');
   assert.equal(describeArgumentError(errorFor(['--help=yes'])), '--help takes no value.');
 });
+
+test('a command that takes no files does not say how to name one', () => {
+  const positional = ((): unknown => {
+    try {
+      parseArgs({args: ['--', '--version'], options: {stdio: {type: 'boolean'}}, allowPositionals: false});
+    } catch (thrown) {
+      return thrown;
+    }
+    return assert.fail('expected parseArgs to throw');
+  })();
+  assert.equal(describeArgumentError(errorFor(['--version']), '', {takesFiles: false}), 'Unknown option "--version".');
+  assert.equal(
+    describeArgumentError(positional, '', {takesFiles: false}),
+    '"--version" is one argument too many: this command takes options only, and no files.',
+  );
+});

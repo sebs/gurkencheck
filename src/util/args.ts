@@ -40,8 +40,12 @@ export function optionThatIsFileMessage(argument: string, command: string): stri
  * Node's own message for an unknown option ends in a quote it never closes,
  * `as in '-- "--bogus"`, and talks about positional arguments rather than
  * the files you were trying to name.
+ *
+ * A command that takes no files says so with `takesFiles`: the way to name a
+ * file that starts with a dash is no help to it, and following it only led
+ * to the next refusal.
  */
-export function describeArgumentError(thrown: unknown, usage = ''): string {
+export function describeArgumentError(thrown: unknown, usage = '', {takesFiles = true}: {takesFiles?: boolean} = {}): string {
   const message = reasonOf(thrown);
   const code = (thrown as {code?: unknown} | undefined)?.code;
 
@@ -72,7 +76,15 @@ export function describeArgumentError(thrown: unknown, usage = ''): string {
   if (code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION') {
     const option = /^Unknown option '([^']*)'/u.exec(message)?.[1];
     if (option !== undefined) {
-      return `Unknown option "${option}". To name a file starting with -, put it after --, as in -- ${option}`;
+      return takesFiles
+        ? `Unknown option "${option}". To name a file starting with -, put it after --, as in -- ${option}`
+        : `Unknown option "${option}".`;
+    }
+  }
+  if (code === 'ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL' && !takesFiles) {
+    const argument = /^Unexpected argument '([^']*)'/u.exec(message)?.[1];
+    if (argument !== undefined) {
+      return `"${argument}" is one argument too many: this command takes options only, and no files.`;
     }
   }
   return message;
