@@ -8,8 +8,18 @@ import {DIRECTIVES, UNKNOWN_DIRECTIVE, UNKNOWN_RULE_IN_DIRECTIVE, readSuppressio
 import {closest} from './util/suggest.ts';
 import type {Suppressions} from './suppressions.ts';
 import type {Configuration, FileResult, RuleError, RuleRegistry} from './types.ts';
-import {sortBy} from './util/collections.ts';
 import type {Sequence} from './util/stream.ts';
+
+/**
+ * A file's findings in the order they are met reading it: by line, and
+ * within a line from left to right, a finding about the whole line - one
+ * with no column - first. Sorted by line alone, the findings of one line
+ * came in the order the rules ran, so a column 12 could stand above a
+ * column 3. Findings at the same place keep the order they came in.
+ */
+export function inReadingOrder(errors: readonly RuleError[]): RuleError[] {
+  return [...errors].sort((a, b) => a.line - b.line || (a.column ?? 0) - (b.column ?? 0));
+}
 
 /** Stands in for a file whose directives were never read, and hides nothing. */
 const EMPTY_SUPPRESSIONS: Suppressions = {isEmpty: true, named: [], misspelt: [], isSuppressed: () => false};
@@ -188,7 +198,7 @@ export async function* lintStream(
     if (held) {
       waiting.push(fileResult);
     } else {
-      fileResult.errors = sortBy(fileResult.errors, (error) => error.line);
+      fileResult.errors = inReadingOrder(fileResult.errors);
       yield fileResult;
     }
   }
@@ -222,7 +232,7 @@ export async function* lintStream(
   }
 
   for (const result of waiting) {
-    result.errors = sortBy(result.errors, (error) => error.line);
+    result.errors = inReadingOrder(result.errors);
     yield result;
   }
 }

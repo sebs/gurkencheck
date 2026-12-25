@@ -32,10 +32,9 @@ import {DEFAULT_IGNORE_FILE_NAME, findFeatureFiles, wouldBeFound} from '../featu
 import {isDocumented} from '../formatters/sarif.ts';
 import {isKnownLanguage, unknownLanguageMessage} from '../gherkin/dialects.ts';
 import {toLines} from '../gherkin/parse.ts';
-import {lint} from '../linter.ts';
+import {inReadingOrder, lint} from '../linter.ts';
 import {isRuleEnabled, loadRules} from '../rules.ts';
 import type {Configuration, RuleError, RuleRegistry} from '../types.ts';
-import {sortBy} from '../util/collections.ts';
 import {reasonOf} from '../util/thrown.ts';
 import {version} from '../version.ts';
 import {codeActionsFor} from './code-actions.ts';
@@ -527,7 +526,7 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
       return;
     }
     const own = results.flatMap((result) => result.errors);
-    const errors = sortBy([...own, ...(acrossFiles.get(file) ?? [])], (error) => error.line);
+    const errors = inReadingOrder([...own, ...(acrossFiles.get(file) ?? [])]);
     publish(file, errors, document === undefined ? undefined : toLines(document.text));
   };
 

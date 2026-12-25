@@ -350,3 +350,26 @@ test('the directive checks warn by default, and the configuration can quiet them
     fs.rmSync(file, {force: true});
   }
 });
+
+test('the findings of one line come from left to right, one about the whole line first', async () => {
+  const {inReadingOrder} = await import('../src/linter.ts');
+  const at = (line: number, column?: number): RuleError => ({message: 'm', rule: `r${line}-${column ?? 'none'}`, line, ...(column === undefined ? {} : {column})});
+  assert.deepEqual(
+    inReadingOrder([at(3, 12), at(3, 3), at(1, 5), at(3), at(0), at(3, 3)]).map((error) => [error.line, error.column]),
+    [[0, undefined], [1, 5], [3, undefined], [3, 3], [3, 3], [3, 12]],
+  );
+
+  // As a run reports them: the scenario with no name before the spaces after its keyword.
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'gurkencheck-order-'));
+  try {
+    const file = path.join(directory, 'a.feature');
+    fs.writeFileSync(file, 'Feature: A\n\n  Scenario: \n    Given a step\n');
+    const [result] = await lint([file], {'no-trailing-spaces': 'on', 'no-unnamed-scenarios': 'on'}, rules);
+    assert.deepEqual(
+      result!.errors.map((error) => [error.line, error.column, error.rule]),
+      [[3, 3, 'no-unnamed-scenarios'], [3, 12, 'no-trailing-spaces']],
+    );
+  } finally {
+    fs.rmSync(directory, {recursive: true, force: true});
+  }
+});
