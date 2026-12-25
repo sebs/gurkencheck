@@ -15,6 +15,7 @@ export const ErrorCodes = {
   ParseError: -32700,
   InvalidRequest: -32600,
   MethodNotFound: -32601,
+  InvalidParams: -32602,
   InternalError: -32603,
   ServerNotInitialized: -32002,
   RequestCancelled: -32800,
@@ -258,8 +259,21 @@ export class Connection {
       this.#send({jsonrpc: '2.0', id: null, error: {code: ErrorCodes.ParseError, message: 'Not JSON'}});
       return;
     }
-    if (typeof message !== 'object' || message === null) {
-      this.onProblem('Could not read a message, as it is not an object');
+    // Neither a request, a notification nor an answer: a batch, which the
+    // protocol does not have, an empty object, a method that is no name.
+    // JSON-RPC answers these, with no id to answer to - silence left the
+    // sender waiting on a request the server had never taken.
+    const refuse = (what: string): void => {
+      this.onProblem(`Could not read a message, as ${what}: ${body.slice(0, 200)}`);
+      const id = typeof message === 'object' && message !== null && (typeof message.id === 'number' || typeof message.id === 'string') ? message.id : null;
+      this.#send({jsonrpc: '2.0', id, error: {code: ErrorCodes.InvalidRequest, message: `Not a request: ${what}`}});
+    };
+    if (typeof message !== 'object' || message === null || Array.isArray(message)) {
+      refuse(Array.isArray(message) ? 'it is a list of messages, which the protocol does not take' : 'it is not an object');
+      return;
+    }
+    if (typeof message.method !== 'string' && !('result' in message) && !('error' in message)) {
+      refuse(message.method === undefined ? 'it names no method' : 'its method is not a name');
       return;
     }
 

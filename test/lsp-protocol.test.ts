@@ -245,3 +245,66 @@ test('after shutdown requests are refused, and nothing more is published', async
   session.client.notify('exit');
   assert.equal(await session.exit, 0);
 });
+
+test('what is neither a request, a notification nor an answer is answered as not a request', async () => {
+  const {input, sent, problems} = end();
+  for (const body of ['[{"jsonrpc":"2.0","id":1,"method":"a"}]', '{}', '{"jsonrpc":"2.0","id":7}', '{"jsonrpc":"2.0","id":"x","method":5}', '5', 'null']) {
+    input.write(`Content-Length: ${body.length}\r\n\r\n${body}`);
+  }
+  // An answer to nothing asked is still passed over without a word.
+  input.write(frame({jsonrpc: '2.0', id: 99, result: null}));
+  input.write(frame({jsonrpc: '2.0', id: null, error: {code: -32700, message: 'Not JSON'}}));
+  await turn();
+  assert.deepEqual(
+    sent.map((message) => [message.id, message.error?.code]),
+    [[null, -32600], [null, -32600], [7, -32600], ['x', -32600], [null, -32600], [null, -32600]],
+  );
+  assert.equal(problems.length, 6);
+});
+
+test('parameters of the wrong shape are refused as such, not as a failure of the server', async () => {
+  const root = project({'.gurkencheckrc': '{"no-trailing-spaces": "on"}', 'a.feature': 'Feature: A \n'});
+  const session = served(root);
+  assert.equal(await refusal(session.client.request('initialize', {rootUri: 5})), -32602);
+  assert.equal(await refusal(session.client.request('initialize', [])), -32602);
+  assert.equal(await refusal(session.client.request('initialize', {workspaceFolders: ['here']})), -32602);
+  // Refused, so not begun: the session can still be.
+  await session.client.request('initialize', {rootUri: pathToFileURL(root).href, capabilities: {}});
+  session.client.notify('initialized', {});
+
+  const uri = pathToFileURL(path.join(root, 'a.feature')).href;
+  for (const params of [{}, {textDocument: {uri}}, {textDocument: {uri}, context: {}}, {textDocument: {uri}, context: {diagnostics: [], only: 'quickfix'}}, {textDocument: {}, context: {diagnostics: []}}]) {
+    assert.equal(await refusal(session.client.request('textDocument/codeAction', params)), -32602, JSON.stringify(params));
+  }
+  // Diagnostics the server never sent, or that are none, match nothing.
+  assert.deepEqual(await session.client.request('textDocument/codeAction', {textDocument: {uri}, context: {diagnostics: [null, {}, {code: 'x'}], only: null}}), []);
+  assert.ok(!session.told.some(([method, params]) => method === 'window/logMessage' && /failed/u.test((params as {message: string}).message)));
+  assert.equal(await session.client.request('shutdown'), null);
+  session.client.notify('exit');
+  assert.equal(await session.exit, 0);
+});
+
+test('a document opened with no text is not taken in, and the workspace is still checked', async () => {
+  const root = project({'.gurkencheckrc': '{"no-trailing-spaces": "on"}', 'a.feature': 'Feature: A \n', 'b.feature': 'Feature: B\n'});
+  const session = await started(root);
+  const a = pathToFileURL(path.join(root, 'a.feature')).href;
+  const b = pathToFileURL(path.join(root, 'b.feature')).href;
+  session.client.notify('textDocument/didOpen', {textDocument: {uri: b, version: 1}});
+  session.client.notify('textDocument/didOpen', {textDocument: {uri: b, version: 1, text: 5}});
+  session.client.notify('textDocument/didOpen', {textDocument: {uri: b, version: 'one', text: 'Feature: B \n'}});
+  session.client.notify('textDocument/didChange', {textDocument: {uri: a, version: 'x'}, contentChanges: [{text: 'Feature: A\n'}]});
+  session.client.notify('textDocument/didChange', {textDocument: {uri: a, version: 2}, contentChanges: 'Feature: A\n'});
+  session.client.notify('textDocument/didSave', {textDocument: {uri: a}});
+  await new Promise((resolve) => setTimeout(resolve, 150));
+
+  const published = session.told.filter(([method]) => method === 'textDocument/publishDiagnostics').map(([, params]) => params as {uri: string; diagnostics: unknown[]});
+  // b.feature is as it is on disk, and the run over the workspace went through.
+  assert.equal(published.findLast((params) => params.uri === a)?.diagnostics.length, 1);
+  assert.equal(published.findLast((params) => params.uri === b)?.diagnostics.length ?? 0, 0);
+  const logged = session.told.filter(([method]) => method === 'window/logMessage').map(([, params]) => (params as {message: string}).message);
+  assert.equal(logged.filter((message) => /^Ignored a textDocument\/did(?:Open|Change) that does not name its document/u.test(message)).length, 5);
+  assert.ok(!logged.some((message) => /failed/u.test(message)));
+  assert.equal(await session.client.request('shutdown'), null);
+  session.client.notify('exit');
+  assert.equal(await session.exit, 0);
+});

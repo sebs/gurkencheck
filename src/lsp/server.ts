@@ -47,6 +47,7 @@ import {MessageType, TextDocumentSyncKind} from './protocol.ts';
 import type {
   CodeAction,
   CodeActionParams,
+  Diagnostic,
   DidChangeParams,
   DidOpenParams,
   DocumentParams,
@@ -133,6 +134,17 @@ function toNamedPath(uri: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+const isOptionalString = (value: unknown): boolean => value === undefined || value === null || typeof value === 'string';
+
+/** Refuses a request whose parameters are not what the method takes. */
+function invalid(what: string): never {
+  throw new ResponseError(ErrorCodes.InvalidParams, what);
 }
 
 function isInside(directory: string, file: string): boolean {
@@ -470,8 +482,20 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
     if (initializing) {
       throw new ResponseError(ErrorCodes.InvalidRequest, 'The server has been initialized already');
     }
+    if (raw !== undefined && raw !== null && !isRecord(raw)) {
+      invalid('The parameters of initialize are not an object');
+    }
+    const given = (raw ?? {}) as Record<string, unknown>;
+    const folders = given['workspaceFolders'];
+    if (
+      !isOptionalString(given['rootUri']) ||
+      !isOptionalString(given['rootPath']) ||
+      !(folders === undefined || folders === null || (Array.isArray(folders) && folders.every((entry) => isRecord(entry) && typeof entry['uri'] === 'string')))
+    ) {
+      invalid('initialize names its folder with rootUri or rootPath as text, or with workspaceFolders as a list of {uri}');
+    }
     initializing = true;
-    const params = (raw ?? {}) as InitializeParams;
+    const params = given as InitializeParams;
     const folder =
       params.workspaceFolders?.[0]?.uri ?? params.rootUri ?? (params.rootPath ? pathToFileURL(params.rootPath).href : undefined);
     const folderPath = folder === undefined ? undefined : toPath(folder);
@@ -525,7 +549,27 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
     });
   });
 
+  /**
+   * True when a notification names a document as it has to. One that does
+   * not is dropped, with a line in the log: a document taken in with no
+   * text made every run over the workspace fail for as long as it was open.
+   */
+  const names = (method: string, raw: unknown, ...also: [string, (value: unknown) => boolean][]): boolean => {
+    const textDocument = isRecord(raw) ? raw['textDocument'] : undefined;
+    const ok =
+      isRecord(textDocument) &&
+      typeof textDocument['uri'] === 'string' &&
+      also.every(([key, holds]) => holds(key.startsWith('.') ? (raw as Record<string, unknown>)[key.slice(1)] : textDocument[key]));
+    if (!ok) {
+      log(`Ignored a ${method} that does not name its document as the protocol has it.`);
+    }
+    return ok;
+  };
+  const isText = (value: unknown): boolean => typeof value === 'string';
+  const isVersion = (value: unknown): boolean => typeof value === 'number';
+
   connection.onNotification('textDocument/didOpen', (raw) => {
+    if (!names('textDocument/didOpen', raw, ['text', isText], ['version', isVersion])) return;
     const {textDocument} = raw as DidOpenParams;
     const file = toPath(textDocument.uri);
     if (file === undefined) return;
@@ -535,6 +579,9 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
   });
 
   connection.onNotification('textDocument/didChange', (raw) => {
+    const isChanges = (value: unknown): boolean =>
+      Array.isArray(value) && value.every((change) => isRecord(change) && typeof change['text'] === 'string');
+    if (!names('textDocument/didChange', raw, ['version', isVersion], ['.contentChanges', isChanges])) return;
     const {textDocument, contentChanges} = raw as DidChangeParams;
     const file = toPath(textDocument.uri);
     const document = file === undefined ? undefined : documents.get(file);
@@ -558,6 +605,7 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
   });
 
   connection.onNotification('textDocument/didClose', (raw) => {
+    if (!names('textDocument/didClose', raw)) return;
     const {textDocument} = raw as DocumentParams;
     const file = toPath(textDocument.uri);
     if (file === undefined || !documents.delete(file)) return;
@@ -574,8 +622,20 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
   });
 
   connection.onRequest('textDocument/codeAction', (raw): CodeAction[] => {
-    const params = raw as CodeActionParams;
-    const only = params.context.only;
+    const context = isRecord(raw) ? raw['context'] : undefined;
+    const kinds = isRecord(context) ? context['only'] : undefined;
+    if (
+      !isRecord(raw) ||
+      !isRecord(raw['textDocument']) ||
+      typeof raw['textDocument']['uri'] !== 'string' ||
+      !isRecord(context) ||
+      !Array.isArray(context['diagnostics']) ||
+      !(kinds === undefined || kinds === null || (Array.isArray(kinds) && kinds.every((kind) => typeof kind === 'string')))
+    ) {
+      invalid('textDocument/codeAction takes {textDocument: {uri}, context: {diagnostics, only?}}');
+    }
+    const params = raw as unknown as CodeActionParams;
+    const only = params.context.only ?? undefined;
     if (only !== undefined && !only.some((kind) => kind === 'quickfix' || 'quickfix'.startsWith(`${kind}.`) || kind === '')) {
       return [];
     }
@@ -584,10 +644,10 @@ export function serve(connection: Connection, options: ServerOptions = {}): Prom
     const entries = shown.get(file) ?? [];
     const asked = entries.filter(({diagnostic}) =>
       params.context.diagnostics.some(
-        (given) =>
-          given.code === diagnostic.code &&
+        (given: Partial<Diagnostic> | null) =>
+          given?.code === diagnostic.code &&
           given.message === diagnostic.message &&
-          given.range.start.line === diagnostic.range.start.line,
+          given.range?.start?.line === diagnostic.range.start.line,
       ),
     );
     if (asked.length === 0) return [];
