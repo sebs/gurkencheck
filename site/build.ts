@@ -498,11 +498,15 @@ runs on the one VS Code ships with. VS Code starts one server per workspace fold
 file is checked by the server of the innermost folder holding it: a folder opened inside
 another one that is open too is checked with its own configuration.
 <em>gurkencheck: Restart the language server</em>, from the command palette, picks up a
-change to a custom rule. The extension checks files ending in <code>.feature</code> whatever
+change to a custom rule. The extension checks the files ending in <code>.feature</code> in the
+folders of the workspace, whatever
 language mode they are in, so it works next to the Cucumber extension or any Gherkin syntax
 highlighter. A folder's server is started with the first feature file in it &mdash; one that
 is there when the folder is opened, or one created later &mdash; so a project with none costs
-nothing. A server that cannot start, or stops while it is running, is said in a message
+nothing. A feature file opened on its own, with no folder open, or from outside the folders
+that are, is not checked: a server serves a folder, and finds the configuration from there.
+The <em>gurkencheck</em> channel of the Output panel says so when such a file is opened.
+A server that cannot start, or stops while it is running, is said in a message
 that offers to restart it and to show the <em>gurkencheck</em> channel of the Output panel,
 where the reason is.</p>
 <p>What the command line takes as options, the extension takes as settings, for the workspace

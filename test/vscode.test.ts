@@ -301,3 +301,32 @@ test('with one folder open there is nothing to tell apart, and no name', async (
   await until('the refusal of the configuration', () => fake.errors.length === 1);
   assert.equal(fake.errors[0]!.message, 'gurkencheck: Error(s) in configuration file ".gurkencheckrc": Rule "no-such-rule" does not exist');
 });
+
+test('a feature file in no folder of the workspace is said not to be checked, once', async () => {
+  const root = project({'.gurkencheckrc': TRAILING, 'a.feature': 'Feature: A \n'});
+  const elsewhere = project({'o.feature': 'Feature: O \n'});
+  const outside = path.join(elsewhere, 'o.feature');
+  const fake = editor([root]);
+  await until('the findings of the folder', () => Object.keys(fake.findings()).length === 1);
+
+  const document = fake.open(outside);
+  fake.change(document, 'Feature: O  \n');
+  fake.close(document);
+  fake.open(outside);
+  await pause(200);
+  assert.deepEqual(Object.keys(fake.findings()), [path.join(root, 'a.feature')]);
+  assert.deepEqual(
+    fake.output.filter((line) => line.includes('o.feature')),
+    [`"${outside}" is in no folder of the workspace, so it is not checked: open the folder it is in.\n`],
+  );
+});
+
+test('a window opened for one feature file, with no folder, says the same', async () => {
+  const lone = path.join(project({'n.feature': 'Feature: N \n'}), 'n.feature');
+  const fake = fakeVscode([]);
+  fake.open(lone);
+  running.push(activate(fake.api, fake.context));
+  await pause(100);
+  assert.deepEqual(fake.output, [`"${lone}" is in no folder of the workspace, so it is not checked: open the folder it is in.\n`]);
+  assert.deepEqual(fake.findings(), {});
+});

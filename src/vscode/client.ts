@@ -588,14 +588,32 @@ export function activate(api: Vscode, context: vscode.ExtensionContext, options:
     // Closed while the search went on, or started by a file opened since.
     if (found.length > 0 && isOpen(folder)) startFor(folder);
   };
-  /** Starts the server of the folder a feature file is in. */
+  /** The feature files it was said of that no folder's server checks them. */
+  const saidOutside = new Set<string>();
+  /**
+   * Starts the server of the folder a feature file is in. For a file in no
+   * folder - opened on its own, or from somewhere else - there is none: a
+   * server serves a folder, and finds its configuration from there. It is
+   * said in the output channel, once, so that an open feature file showing
+   * nothing is not taken for one with nothing wrong.
+   */
   const startForFile = (uri: vscode.Uri): void => {
-    const folder = uri.scheme === 'file' ? api.workspace.getWorkspaceFolder(uri) : undefined;
-    if (folder !== undefined) startFor(folder);
+    if (uri.scheme !== 'file') return;
+    const folder = api.workspace.getWorkspaceFolder(uri);
+    if (folder !== undefined) {
+      startFor(folder);
+    } else if (!saidOutside.has(uri.toString())) {
+      saidOutside.add(uri.toString());
+      output.appendLine(`"${uri.fsPath}" is in no folder of the workspace, so it is not checked: open the folder it is in.`);
+    }
   };
 
   for (const folder of api.workspace.workspaceFolders ?? []) {
     void startIfNeeded(folder);
+  }
+  // What is open already - the file a window was opened for, with no folder.
+  for (const document of api.workspace.textDocuments) {
+    if (isFeatureFile(document)) startForFile(document.uri);
   }
   // The first feature file of a folder, whoever writes it.
   const created = api.workspace.createFileSystemWatcher('**/*.feature');
